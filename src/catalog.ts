@@ -1,6 +1,20 @@
+import { measure } from '../skills/snap2space/scripts/recipe.mjs'
 import type { Scene, Item, Size, Mat, Point } from './core.ts'
 import { uid } from './core.ts'
 export const presets: Record<string, [string, string, Size, string]> = {
+  velvet: ['丝绒长椅', '休闲', [2.19, 0.79, 1.02], '#606e65'],
+  shellSeat: ['贝壳休闲椅', '休闲', [0.83, 0.69, 0.57], '#c28451'],
+  reception: ['石材礼宾台', '商用', [4.2, 1.24, 1.05], '#d4c3ab'],
+  rings: ['星环吊灯', '装饰', [2.6, 1.55, 2.6], '#d6af6e'],
+  column: ['黄铜柱饰', '装饰', [0.62, 4.6, 0.62], '#8b6844'],
+  canvasArt: ['抽象壁画', '装饰', [3, 1.6, 0.08], '#b98550'],
+  plinth: ['雕塑展台', '商用', [1, 1.92, 1], '#e1d4bf'],
+  pendant: ['金属吊灯', '装饰', [0.55, 1, 0.55], '#302e29'],
+  tree: ['景观树', '装饰', [1.48, 2.65, 1.48], '#577253'],
+  lowTable: ['岩板茶几', '休闲', [1.65, 0.36, 0.81], '#b6a48b'],
+  benchSeat: ['卡座', '商用', [2.3, 1.1, 0.78], '#733b2d'],
+  espresso: ['咖啡机', '商用', [0.85, 0.51, 0.5], '#bbc0bd'],
+  barStool: ['高脚凳', '商用', [0.44, 0.78, 0.44], '#894526'],
   barberChair: ['理发椅', '商用', [0.78, 1.12, 1.1], '#995036'],
   mirror: ['拱形镜台', '商用', [1.32, 2.55, 0.44], '#976345'],
   desk: ['接待前台', '商用', [1.96, 1.08, 0.72], '#c89560'],
@@ -22,6 +36,13 @@ export const presets: Record<string, [string, string, Size, string]> = {
   table: ['餐桌', '家居', [1.6, 0.76, 0.88], '#ac7942'],
   chair: ['餐椅', '家居', [0.49, 0.85, 0.53], '#926246'],
   office: ['办公桌', '家居', [1.45, 0.76, 0.73], '#c4a177'],
+}
+export function library(s: Scene) {
+  if (!s.recipes?.length) return presets
+  const all = { ...presets }
+  for (const r of s.recipes)
+    all[r.id] = [r.name, '自定义', measure(r), '#c89e78']
+  return all
 }
 export const colors: Mat[] = [
   ['cream', 'paint', '#efe5d5'],

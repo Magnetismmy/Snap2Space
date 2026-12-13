@@ -1,90 +1,48 @@
+import { finishKind, textured } from './finishes'
 import * as T from 'three'
-import { box, shape, paint } from './furniture'
+import { doorLeaf } from './door'
+import { doorIssues } from './core'
+import { box, shape } from './furniture'
 import { edges, stats, type Mat, type Scene, type Edge } from './core'
 const cache = new Map<string, T.MeshStandardMaterial>()
-export function texture(m: Mat) {
-  const c = document.createElement('canvas')
-  c.width = c.height = 512
-  const x = c.getContext('2d')!
-  x.fillStyle = m.color
-  x.fillRect(0, 0, 512, 512)
-  let seed = 128
-  const ran = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  if (m.preset === 'wood') {
-    for (let j = 0; j < 14; j++) {
-      const h = 512 / 14,
-        y = j * h,
-        off = -Math.floor(ran() * 255)
-      for (let i = off; i < 512; i += 256) {
-        x.fillStyle =
-          ran() > 0.5
-            ? 'rgba(255,238,205,' + ran() * 0.32 + ')'
-            : 'rgba(70,35,16,' + ran() * 0.17 + ')'
-        x.fillRect(i, y, 256, h)
-        x.strokeStyle = '#5731185c'
-        x.lineWidth = 0.87
-        x.strokeRect(i, y, 256, h)
-        for (let k = 0; k < 33; k++) {
-          x.strokeStyle = k % 2 ? '#54250518' : '#fff0cf44'
-          x.lineWidth = ran() * 1.4
-          x.beginPath()
-          const a = y + ran() * h
-          x.moveTo(i, a)
-          x.bezierCurveTo(
-            i + 130,
-            a + ran() * 6 - 3,
-            i + 175,
-            a + ran() * 5 - 2,
-            i + 256,
-            a,
-          )
-          x.stroke()
-        }
-      }
-    }
-  } else if (m.preset === 'tile') {
-    x.strokeStyle = '#767067'
-    x.lineWidth = 2
-    for (let i = 0; i < 4; i++)
-      for (let j = 0; j < 4; j++) x.strokeRect(i * 128, j * 128, 128, 128)
-  } else if (m.preset === 'paper' || m.preset === 'slat') {
-    for (let i = 0; i < 512; i += 16) {
-      x.fillStyle = m.preset === 'slat' ? '#381e11b0' : '#f8ead859'
-      x.fillRect(i, 0, 4, 512)
-      x.fillStyle = '#ffe6b455'
-      x.fillRect(i + 4, 0, 2, 512)
-    }
-  }
-  for (let i = 0; i < 40000; i++) {
-    x.fillStyle = ran() > 0.5 ? '#fffafa1c' : '#47280a13'
-    const d = m.preset === 'cement' ? 3 : 1
-    x.fillRect(ran() * 512, ran() * 512, d, d)
-  }
-  return c
-}
 export function finish(m: Mat, assets: Map<string, string>) {
-  const photo = m.photo && assets.get(m.photo),
-    key = JSON.stringify(m) + photo
-  if (cache.has(key)) return cache.get(key)!
-  if (!photo && m.preset === 'paint') return paint(m.color)
-  const map = photo
-    ? new T.TextureLoader().load(photo, () =>
-        window.dispatchEvent(new Event('s2s-texture')),
-      )
-    : new T.CanvasTexture(texture(m))
-  map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 8
-  if (!photo) {
-    map.wrapS = map.wrapT = T.RepeatWrapping
-    map.repeat.setScalar(1 / 2.6)
+  const photo = m.photo && assets.get(m.photo)
+  if (!photo) return textured(finishKind(m.preset), m.color)
+  if (!cache.has(photo)) {
+    const map = new T.TextureLoader().load(photo, () =>
+      window.dispatchEvent(new Event('s2s-texture')),
+    )
+    map.colorSpace = T.SRGBColorSpace
+    map.anisotropy = 4
+    cache.set(
+      photo,
+      new T.MeshStandardMaterial({ map, roughness: 0.8, side: T.DoubleSide }),
+    )
   }
-  const mat = new T.MeshStandardMaterial({
-    map,
-    roughness: 0.79,
-    side: T.DoubleSide,
-  })
-  cache.set(key, mat)
-  return mat
+  return cache.get(photo)!
+}
+// Shared corner occlusion for the wall panels. The second UV set spans
+// the entire wall, so opening boundaries do not introduce artificial seams.
+let corner: T.CanvasTexture | undefined
+function wallOcclusion() {
+  if (corner) return corner
+  const c = document.createElement('canvas')
+  c.width = c.height = 256
+  const x = c.getContext('2d')!,
+    im = x.createImageData(256, 256)
+  for (let j = 0; j < 256; j++)
+    for (let i = 0; i < 256; i++) {
+      const k = (j * 256 + i) * 4
+      im.data[k] =
+        255 *
+        (1 - 0.38 * Math.exp(-Math.min(i, 255 - i) * 0.17)) *
+        (1 - 0.55 * Math.exp(-(255 - j) * 0.086) - 0.29 * Math.exp(-j * 0.085))
+      im.data[k + 3] = 255
+    }
+  x.putImageData(im, 0, 0)
+  corner = new T.CanvasTexture(c)
+  corner.channel = 1
+  return corner
 }
 export function buildRoom(
   s: Scene,
@@ -143,6 +101,9 @@ export function buildRoom(
   backdrop.castShadow = false
   backdrop.raycast = () => {}
   backdrop.userData = { own: true, disposable: true }
+  const glazing: T.MeshBasicMaterial[] = []
+  const conflict =
+    selected && doorIssues(s).some((i) => i.id === selected && i.blocked)
   const walls = es.map((e) => {
     const wall = new T.Group()
     group.add(wall)
@@ -151,8 +112,11 @@ export function buildRoom(
     wall.userData.id = e.wall.id
     const id = e.wall.material,
       m = mat(id),
+      interior = m.clone(),
       photo = get(id).photo,
       active = selected === e.wall.id
+    interior.aoMap = wallOcclusion()
+    wall.userData.finish = interior
     const points = [
       0,
       e.len,
@@ -166,10 +130,18 @@ export function buildRoom(
       const w = r - a,
         d = top - y,
         mid = (a + r) / 2
-      const mesh = box(wall, w, d, t, m, mid, y + d / 2, -t / 2)
+      const mesh = box(wall, w, d, t, interior, mid, y + d / 2, -t / 2)
       mesh.geometry = mesh.geometry.clone()
       mesh.userData.own = true
       const uv = mesh.geometry.attributes.uv
+      const occlusion = new T.BufferAttribute(new Float32Array(uv.count * 2), 2)
+      mesh.geometry.setAttribute('uv1', occlusion)
+      for (let i = 0; i < uv.count; i++)
+        occlusion.setXY(
+          i,
+          (a + uv.getX(i) * w) / e.len,
+          (y + uv.getY(i) * d) / h,
+        )
       for (let i = 0; i < uv.count; i++)
         uv.setXY(
           i,
@@ -203,11 +175,20 @@ export function buildRoom(
       segment(a, r, y, h)
     }
     box(wall, t, h, t, m, -t / 2, h / 2, -t / 2)
+    const selectedFrame = new T.Group()
+    group.add(selectedFrame)
+    selectedFrame.position.copy(wall.position)
+    selectedFrame.rotation.copy(wall.rotation)
     for (const o of e.holes) {
       const frame = new T.Group()
       frame.userData.id = o.id
-      wall.add(frame)
-      frame.position.set(o.centerM, o.sillM, -t * 0.37)
+      if (selected === o.id) selectedFrame.add(frame)
+      else wall.add(frame)
+      frame.position.set(
+        o.centerM,
+        o.sillM,
+        -t * (o.kind === 'door' ? 0.5 : 0.37),
+      )
       const c = selected === o.id ? '#ff772b' : '#393732',
         w = o.widthM,
         y = o.heightM
@@ -234,9 +215,11 @@ export function buildRoom(
           y / 2,
           -0.05,
         )
+        glazing.push(pane.material as T.MeshBasicMaterial)
         pane.castShadow = false
         pane.userData.disposable = true
       } else {
+        doorLeaf(frame, o, t, selected === o.id, !!conflict)
         const m = box(
           frame,
           w,
@@ -275,6 +258,20 @@ export function buildRoom(
     group.add(cut)
     cut.position.copy(wall.position)
     cut.rotation.copy(wall.rotation)
+    for (const o of e.holes)
+      if (o.kind === 'door') {
+        const sill = box(
+          cut,
+          o.widthM,
+          0.028,
+          t + 0.065,
+          selected === o.id ? '#ff8834' : '#997655',
+          o.centerM,
+          0.012,
+          -t / 2,
+        )
+        sill.userData.id = o.id
+      }
     for (let j = 1; j < points.length; j++) {
       const a = points[j - 1],
         r = points[j],
@@ -297,7 +294,14 @@ export function buildRoom(
     }
     return { wall, cut, e }
   })
-  return { group, ceiling, walls, b }
+  return {
+    group,
+    ceiling,
+    walls,
+    b,
+    glazing,
+    shadow: backdrop.material as T.ShadowMaterial,
+  }
 }
 export function splitWall(s: Scene, l: Edge) {
   if (l.holes.length) throw Error('请先移除此墙的门窗')

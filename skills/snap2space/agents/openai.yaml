@@ -1,3 +1,3 @@
 interface:
   display_name: "Snap2Space"
-  short_description: "根据空间照片与修改意见生成可预览的室内方案"
+  short_description: "从照片建房、检查门前净空、配置灯光与家具，生成可预览提案"

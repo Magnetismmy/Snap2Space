@@ -1,9 +1,17 @@
+import { placed, type Placement } from './layout'
+import { protectedScene } from './showcase'
 import { zipSync, unzipSync, strToU8 } from 'fflate'
 import { validate, locks, type Scene } from './core'
+import catalog from '../skills/snap2space/references/catalog.json?raw'
+import example from '../skills/snap2space/references/bench.json?raw'
+import recipe from '../skills/snap2space/scripts/recipe.mjs?raw'
+import doorHelper from '../skills/snap2space/scripts/doors.mjs?raw'
+import cli from '../skills/snap2space/scripts/furniture.mjs?raw'
 import skill from '../skills/snap2space/SKILL.md?raw'
 import schema from '../docs/scene.schema.json?raw'
 export type Project = {
   scenes: Scene[]
+  layout?: Placement[]
   current: number
   files: Record<string, Blob>
 }
@@ -15,7 +23,10 @@ export type Proposal = {
 }
 export const path = (s: Scene) => 'rooms/' + s.roomId + '/' + s.variantId + '/'
 export function checkProposal(p: Proposal, s: Scene) {
+  if (protectedScene(s)) throw Error('请先复制只读方案')
+  if (s.sceneLocked) throw Error('场景已锁定，请先解锁或复制方案')
   if (
+    !!p.scene.sceneLocked !== !!s.sceneLocked ||
     p.baseRevision !== s.revision ||
     p.scene.roomId !== s.roomId ||
     p.scene.variantId !== s.variantId
@@ -54,6 +65,7 @@ export function contents(p: Project) {
   files['project.json'] = json({
     version: '0.1',
     current: p.current,
+    layout: p.layout,
     scenes: p.scenes.map((s) => ({
       roomId: s.roomId,
       variantId: s.variantId,
@@ -63,6 +75,11 @@ export function contents(p: Project) {
   })
   for (const s of p.scenes) files[path(s) + 'scene.json'] = json(s)
   files['skills/snap2space/SKILL.md'] = skill
+  files['skills/snap2space/references/catalog.json'] = catalog
+  files['skills/snap2space/references/bench.json'] = example
+  files['skills/snap2space/scripts/recipe.mjs'] = recipe
+  files['skills/snap2space/scripts/furniture.mjs'] = cli
+  files['skills/snap2space/scripts/doors.mjs'] = doorHelper
   files['skills/snap2space/references/scene.schema.json'] = schema
   return files
 }
@@ -167,6 +184,17 @@ export async function readProject(
           /* material fallback */
         }
       }
+  }
+  if (index.layout !== undefined) {
+    if (
+      !Array.isArray(index.layout) ||
+      index.layout.length > p.scenes.length ||
+      new Set(index.layout.map((l: Placement) => l.roomId)).size !==
+        index.layout.length
+    )
+      throw Error('无效的拼接布局')
+    placed(p.scenes, index.layout)
+    p.layout = index.layout
   }
   if (!p.scenes[p.current]) throw Error('工程没有活动方案')
   return p

@@ -1,3 +1,9 @@
+import { measure, type Recipe } from '../skills/snap2space/scripts/recipe.mjs'
+import {
+  zones,
+  blocks,
+  polygonsOverlap,
+} from '../skills/snap2space/scripts/doors.mjs'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import schema from '../docs/scene.schema.json' with { type: 'json' }
 export type Point = [number, number]
@@ -23,6 +29,14 @@ export type Opening = {
   id: string
   wallId: string
   kind: 'door' | 'window'
+  doorType?: 'single' | 'double' | 'passage' | 'sliding' | 'roller'
+  openPercent?: number
+  slideTo?: 'left' | 'right'
+  hinge?: 'left' | 'right'
+  swing?: 'in' | 'out'
+  angleDeg?: number
+  clearanceM?: number
+  doorFinish?: 'oak' | 'walnut' | 'white' | 'glass'
   centerM: number
   widthM: number
   heightM: number
@@ -31,9 +45,12 @@ export type Opening = {
 }
 export type Mat = { id: string; preset: string; color: string; photo?: string }
 export type Scene = {
+  recipes?: Recipe[]
+  lighting?: import('./lighting.ts').LightSettings
   version: '0.1'
   roomId: string
   variantId: string
+  sceneLocked?: boolean
   revision: number
   name: string
   brief: string
@@ -122,7 +139,13 @@ export function inside(p: Point, e: Edge[]) {
   }
   return hit
 }
-function intersects(a: Point, b: Point, c: Point, d: Point, strict = false) {
+export function intersects(
+  a: Point,
+  b: Point,
+  c: Point,
+  d: Point,
+  strict = false,
+) {
   const r = diff(b, a),
     t = diff(d, c),
     det = cross(r, t),
@@ -186,18 +209,122 @@ export function overlap(a: Item, b: Item) {
     }),
   )
 }
+export function doorIssues(s: Scene) {
+  const es = edges(s),
+    all = zones(s)
+  return all.map((zone) => {
+    const items = s.items.filter((i) => blocks(zone, i))
+    const wall = zone.arcs.some((arc) =>
+      arc.some(
+        (p, j) =>
+          !inside(p, es) ||
+          es.some(
+            (l) =>
+              l.wall.id !== zone.door.wallId &&
+              intersects(p, arc[(j + 1) % arc.length], l.a, l.b, true),
+          ),
+      ),
+    )
+    const other = all.some(
+      (z) =>
+        z !== zone &&
+        z.arcs.some((a) => zone.arcs.some((b) => polygonsOverlap(a, b))),
+    )
+    return {
+      id: zone.door.id,
+      items,
+      wall,
+      other,
+      blocked: !!items.length || wall || other,
+    }
+  })
+}
+// Search at full scale first, then refine the largest successful scale.
+// Sampling the inset bounds includes wall and corner positions in narrow rooms.
 export function place(s: Scene, i: Item) {
-  const { cx, cz, w, d } = stats(s),
-    e = edges(s)
-  for (let k = 0; k < 2500; k++) {
-    const r = Math.sqrt(k) / 54,
-      a = k * 2.4
-    i.positionXZ = [
-      round(cx + w * r * Math.cos(a)),
-      round(cz + d * r * Math.sin(a)),
-    ]
-    if (fits(i, e) && !s.items.some((j) => overlap(i, j))) return true
+  const doors = zones(s),
+    e = edges(s),
+    { cx, cz, w, d } = stats(s)
+  const original = { ...i },
+    ceiling = ['light', 'pendant', 'rings'].includes(i.prefab)
+  const obstacles = s.items.map((j) => ({
+    j,
+    r: Math.hypot(j.sizeWHD[0], j.sizeWHD[2]) / 2,
+  }))
+  function attempt(scale: number) {
+    i.sizeWHD = original.sizeWHD.map((v) => round(v * scale)) as Size
+    if (
+      Math.min(...i.sizeWHD) < Math.min(0.01, ...original.sizeWHD) ||
+      i.sizeWHD[1] > s.room.heightM
+    )
+      return false
+    i.baseM = ceiling
+      ? round(s.room.heightM - i.sizeWHD[1])
+      : Math.min(original.baseM, round(s.room.heightM - i.sizeWHD[1]))
+    const [x, , z] = i.sizeWHD,
+      radius = Math.hypot(x, z) / 2
+    for (const turn of x === z ? [0] : [0, 90]) {
+      i.yawDeg = original.yawDeg + turn
+      if (i.yawDeg > 180) i.yawDeg -= 360
+      const a = Math.abs(Math.cos(rad(i.yawDeg))),
+        b = Math.abs(Math.sin(rad(i.yawDeg)))
+      const dx = w - a * x - b * z,
+        dz = d - b * x - a * z
+      if (dx < -1e-6 || dz < -1e-6) continue
+      for (let k = 0; k < 900; k++) {
+        const u =
+          k === 0
+            ? 0
+            : k <= 4
+              ? k % 2
+                ? 1
+                : -1
+              : 2 * ((k * 0.754877666) % 1) - 1
+        const v =
+          k === 0
+            ? 0
+            : k <= 4
+              ? k <= 2
+                ? 1
+                : -1
+              : 2 * ((k * 0.569840296) % 1) - 1
+        const px = round(cx + (u * dx) / 2),
+          pz = round(cz + (v * dz) / 2)
+        i.positionXZ = [px, pz]
+        if (
+          obstacles.some(
+            ({ j, r }) =>
+              Math.abs(j.positionXZ[0] - px) < radius + r &&
+              Math.abs(j.positionXZ[1] - pz) < radius + r &&
+              overlap(i, j),
+          )
+        )
+          continue
+        if (fits(i, e) && !doors.some((zone) => blocks(zone, i))) return true
+      }
+    }
+    return false
   }
+  if (attempt(1)) return true
+  let high = 1
+  for (const scale of [0.8, 0.6, 0.4, 0.25, 0.15, 0.08, 0.04, 0.02, 0.01]) {
+    if (!attempt(scale)) {
+      high = scale
+      continue
+    }
+    let best = { ...i },
+      low = scale
+    for (let k = 0; k < 5; k++) {
+      const mid = (low + high) / 2
+      if (attempt(mid)) {
+        low = mid
+        best = { ...i }
+      } else high = mid
+    }
+    Object.assign(i, best)
+    return true
+  }
+  Object.assign(i, original)
   return false
 }
 export function moveWall(s: Scene, index: number, offset: number) {
@@ -244,7 +371,17 @@ export function validate(s: Scene) {
         ' ' +
         check.errors?.[0].message,
     )
+  const recipes = new Set<string>()
+  for (const r of s.recipes || []) {
+    measure(r)
+    if (recipes.has(r.id)) throw Error('家具配方 ID 重复 ' + r.id)
+    recipes.add(r.id)
+  }
+  for (const i of s.items)
+    if (i.prefab.startsWith('custom_') && (!recipes.has(i.prefab) || i.model))
+      throw Error('缺少配方或同时引用了外部模型 ' + i.prefab)
   const all = [
+    ...(s.recipes || []),
     ...s.items,
     ...s.openings,
     ...s.room.walls,
@@ -324,6 +461,7 @@ export function locks(old: Scene, s: Scene, allowUnlock = '') {
       o,
       l?.a,
       l?.b,
+      o && 'prefab' in o ? a.recipes?.find((r) => r.id === o.prefab) : null,
       o && 'material' in o
         ? a.materials.find((m) => m.id === o.material)
         : null,

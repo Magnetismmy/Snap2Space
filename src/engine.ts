@@ -1,9 +1,29 @@
 import * as T from 'three'
+import { gunzipSync } from 'fflate'
+import { QualityPass } from './quality'
+const files: Record<string, string> = {
+  light: 'light.glb',
+  vintage: 'vintage.glb',
+  barberChair: 'chair.glb',
+  velvet: 'velvet.mesh',
+  shellSeat: 'shellSeat.mesh',
+}
+import type { Swing } from './door'
+import { Reflection } from './reflection'
+import {
+  defaults,
+  RoomLights,
+  lampColor,
+  type LightSettings,
+} from './lighting'
+import { leatherUV, textured } from './finishes'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { buildRoom } from './surfaces'
+import { bounds, bridges, walkArea } from './layout'
+import { box } from './furniture'
 import { furniture } from './furniture'
-import { item, presets } from './catalog'
+import { item, presets, library } from './catalog'
 import {
   edges,
   round,
@@ -39,12 +59,70 @@ export class Engine {
     alpha: true,
     preserveDrawingBuffer: true,
   })
+  contactQuality() {
+    this.objects.traverse((o) => {
+      if (o.userData.tightContact) o.visible = !!this.quality
+    })
+    if (!this.data) return
+    const v = this.temporary || this.data.lighting || defaults
+    this.lights.apply(v, this.renderer)
+    if (this.quality) this.bounce(this.data)
+  }
+  bounce(s: Scene) {
+    const floor = s.materials.find((m) => m.id === s.room.floor)!
+    const ambient = this.lights.ambient
+    ambient.groundColor.lerp(new T.Color(floor.color), 0.32)
+    ambient.intensity *= 1.08
+  }
   scene = new T.Scene()
-  sun = lighting(this.scene)
+  quality?: QualityPass
+  temporary?: LightSettings
+  readOnly = false
+  setQuality(enabled: boolean) {
+    if (enabled && !this.renderer.extensions.has('EXT_color_buffer_float')) {
+      this.notify('设备不支持高画质浮点缓冲，已保留标准画质')
+      return false
+    }
+    if (enabled) this.quality ??= new QualityPass()
+    else {
+      this.quality?.dispose()
+      this.quality = undefined
+    }
+    this.contactQuality()
+    this.dirty = true
+    return enabled
+  }
+  reflection = new Reflection()
+  bulbs = new Set<T.MeshStandardMaterial>()
+  lights = new RoomLights(this.scene)
+  sun = this.lights.sun
   orbit = new T.OrthographicCamera(-6, 6, 5, -5, 0.01, 500)
   walk = new T.PerspectiveCamera(68, 1, 0.025, 500)
   controls: OrbitControls
   shell?: ReturnType<typeof buildRoom>
+  shells: ReturnType<typeof buildRoom>[] = []
+  assembly?: Scene[]
+  lastAssembly?: Scene[]
+  canWalk?: (p: Point) => boolean
+  walkingRoom = 0
+  onRoomChange?: (index: number) => void
+  reportRoom(index: number) {
+    if (index < 0 || this.walkingRoom === index) return
+    this.walkingRoom = index
+    this.onRoomChange?.(index)
+  }
+  frame() {
+    return this.assembly ? bounds(this.assembly) : stats(this.data)
+  }
+  startAt(s: Scene) {
+    const b = stats(s),
+      e = edges(s)
+    let p: Point = [b.cx, b.cz]
+    if (!inside(p, e)) p = add(add(e[0].a, e[0].u, e[0].len / 2), e[0].n, 0.16)
+    this.walk.position.set(p[0], Math.min(1.57, s.room.heightM * 0.78), p[1])
+    if (this.assembly) this.reportRoom(this.assembly.indexOf(s))
+    this.dirty = true
+  }
   objects = new T.Group()
   mode: Mode = 'orbit'
   active = ''
@@ -57,6 +135,7 @@ export class Engine {
     y: number
     id: string
     axis: string
+    door?: Swing
     start: T.Vector3
     plane: T.Plane
     scene: Scene
@@ -86,7 +165,8 @@ export class Engine {
     this.sun.shadow.mapSize.set(2048, 2048)
     this.sun.shadow.normalBias = 0.017
     this.sun.shadow.bias = -0.00015
-    this.sun.shadow.radius = 3
+    this.sun.shadow.radius = 4
+    this.sun.shadow.autoUpdate = false
     this.scene.add(this.objects)
     c.addEventListener('pointerdown', this.down, true)
     this.controls = new OrbitControls(this.orbit, c)
@@ -109,8 +189,7 @@ export class Engine {
       this.dirty = true
     })
     if (import.meta.env.DEV && location.search === '?bake') {
-      for (const name of ['light', 'chair', 'vintage'])
-        this.load(name + '.glb', true)
+      for (const name of Object.values(files)) this.load(name, true)
     } else
       this.thumbnails(
         Object.fromEntries(
@@ -127,9 +206,36 @@ export class Engine {
       if (p === url || p.startsWith('data:') || p.startsWith('blob:')) return p
       throw Error('外部模型须内嵌资源')
     })
-    new GLTFLoader(manager).load(
-      url,
-      (result) => {
+    const loader = new GLTFLoader(manager)
+    const request = url.endsWith('.mesh')
+      ? fetch(url).then(async (res) => {
+          if (!res.ok) throw Error('Missing seating asset')
+          const bytes = gunzipSync(new Uint8Array(await res.arrayBuffer()))
+          return loader.parseAsync(bytes.slice().buffer as ArrayBuffer, '')
+        })
+      : loader.loadAsync(url)
+    request
+      .then((result) => {
+        if (url.endsWith('.mesh'))
+          result.scene.traverse((o) => {
+            if (!(o instanceof T.Mesh)) return
+            if (o.name.includes('fabric')) {
+              leatherUV(o.geometry)
+              o.userData.cloth = true
+              o.material = textured(
+                'cloth',
+                url === 'velvet.mesh' ? '#606e65' : '#c28451',
+              )
+            } else if (o.name.includes('wood')) {
+              leatherUV(o.geometry)
+              o.material = textured('timber', '#563728')
+            } else
+              o.material = new T.MeshStandardMaterial({
+                metalness: 0.86,
+                roughness: 0.28,
+                color: o.name.includes('feet') ? '#302d2b' : '#b28d53',
+              })
+          })
         if (['chair.glb', 'vintage.glb'].includes(url))
           result.scene.traverse((o) => {
             if (
@@ -138,9 +244,17 @@ export class Engine {
             ) {
               const m = o.material
               if (m.metalness > 0.4) {
-                m.metalness = 0.27
+                m.metalness = 0.83
+                m.roughness = 0.29
                 m.color.lerp(new T.Color('#897d6b'), 0.19)
-              } else if (m.color.r > m.color.g * 1.4) m.color.set('#a95431')
+              } else if (m.color.r > m.color.g * 1.4) {
+                leatherUV(o.geometry)
+                o.material = textured(
+                  'leather',
+                  url === 'chair.glb' ? '#a65334' : '#8e472e',
+                )
+                o.userData.upholstery = true
+              }
             }
           })
         models.set(url, result.scene)
@@ -148,38 +262,39 @@ export class Engine {
         if (builtIn && this.waiting.size === 0) this.thumbs()
         if (this.data)
           this.update(this.data, this.active, this.mode, this.assets)
-      },
-      undefined,
-      () => {
+      })
+      .catch(() => {
+        this.waiting.delete(url)
         failed.add(url)
         if (!builtIn) this.notify('模型读取失败，已显示预制组件')
-      },
-    )
+      })
   }
-  thumbs() {
+  recipeKey = '[]'
+  thumbs(custom?: Scene) {
     const r = this.renderer,
       old = r.getPixelRatio(),
       s = new T.Scene(),
       camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.001, 40)
-    const urls: Record<string, string> = {}
+    const urls: Record<string, string> = custom
+      ? Object.fromEntries(
+          Object.keys(presets).map((k) => [k, 'thumbs/' + k + '.webp']),
+        )
+      : {}
     lighting(s)
+    s.environment = this.scene.environment
     r.setPixelRatio(1)
     r.setSize(220, 172, false)
-    for (const key of Object.keys(presets)) {
-      const i = item(key),
+    const catalog = custom ? library(custom) : presets
+    for (const key of custom
+      ? custom.recipes!.map((r) => r.id)
+      : Object.keys(presets)) {
+      const i = { ...item('cabinet'), prefab: key, sizeWHD: catalog[key][2] },
         [w, h, d] = i.sizeWHD,
         g = furniture(
           i,
           undefined,
-          models.get(
-            key === 'light'
-              ? 'light.glb'
-              : key === 'barberChair'
-                ? 'chair.glb'
-                : key === 'vintage'
-                  ? 'vintage.glb'
-                  : '',
-          ),
+          models.get(files[key]),
+          custom?.recipes?.find((r) => r.id === key),
         )
       s.add(g)
       camera.position.set(3, 2.2 + h / 2, 5)
@@ -195,16 +310,45 @@ export class Engine {
     this.resize()
   }
   update(s: Scene, id: string, mode: Mode, assets: Map<string, string>) {
+    // Sliders preview directly. A committed lighting change keeps the meshes,
+    // shadow map and current camera when all geometry is unchanged.
+    if (
+      this.data &&
+      mode === this.mode &&
+      id === this.active &&
+      assets === this.assets &&
+      s !== this.data &&
+      s.room === this.data.room &&
+      s.openings === this.data.openings &&
+      s.items === this.data.items &&
+      s.recipes === this.data.recipes &&
+      s.materials === this.data.materials
+    ) {
+      this.data = s
+      if (!this.readOnly) this.temporary = undefined
+      this.previewLight(s.lighting || defaults)
+      return
+    }
     const reset =
-      this.data?.roomId !== s.roomId || this.data?.variantId !== s.variantId
+      this.lastAssembly !== this.assembly ||
+      this.data?.roomId !== s.roomId ||
+      this.data?.variantId !== s.variantId
     const enter = mode === 'walk' && this.mode !== 'walk'
     this.data = s
+    this.lastAssembly = this.assembly
+    const recipeKey = JSON.stringify(s.recipes || [])
+    if (recipeKey !== this.recipeKey) {
+      this.recipeKey = recipeKey
+      if (s.recipes?.length) this.thumbs(s)
+    }
     this.mode = mode
+    this.canvasHost.dataset.mode = mode
     this.active = id
     this.assets = assets
     this.controls.enabled = mode === 'orbit' && !this.pointer?.id
     if (this.shell) {
       this.shell.group.traverse((o) => {
+        o.userData.finish?.dispose()
         if (o instanceof T.Mesh) {
           if (o.userData.own) o.geometry.dispose()
           if (o.userData.disposable) o.material.dispose()
@@ -213,6 +357,28 @@ export class Engine {
       this.scene.remove(this.shell.group)
     }
     this.shell = buildRoom(s, assets, id)
+    this.shells = [this.shell]
+    this.canWalk = this.assembly ? walkArea(this.assembly) : undefined
+    if (this.assembly) {
+      for (const extra of this.assembly.slice(1)) {
+        const neighbor = buildRoom(extra, assets, '')
+        this.shell.group.add(neighbor.group)
+        this.shells.push(neighbor)
+      }
+      for (const bridge of bridges(this.assembly)) {
+        const threshold = box(
+          this.shell.group,
+          bridge.width + 0.12,
+          0.03,
+          bridge.depth + 0.018,
+          '#80664a',
+          bridge.center[0],
+          -0.014,
+          bridge.center[1],
+        )
+        threshold.rotation.y = -Math.atan2(bridge.u[1], bridge.u[0])
+      }
+    }
     this.scene.add(this.shell.group)
     this.objects.traverse((o) => {
       if (o instanceof T.BoxHelper) {
@@ -221,36 +387,58 @@ export class Engine {
       }
     })
     this.objects.clear()
-    for (const i of s.items) {
-      const url = i.model
-        ? assets.get(i.model)
-        : i.prefab === 'light'
-          ? 'light.glb'
-          : i.prefab === 'barberChair'
-            ? 'chair.glb'
-            : i.prefab === 'vintage'
-              ? 'vintage.glb'
-              : undefined
-      if (url) this.load(url)
-      const g = furniture(
-        i,
-        s.materials.find((m) => m.id === i.material)?.color,
-        url ? models.get(url) : undefined,
-      )
-      g.userData.id = i.id
-      g.position.set(i.positionXZ[0], i.baseM, i.positionXZ[1])
-      g.rotation.y = rad(i.yawDeg)
-      this.objects.add(g)
-      if (id === i.id) {
-        const b = new T.BoxHelper(g, 0xfe681e)
-        b.raycast = () => {}
-        this.objects.add(b)
+    this.bulbs.clear()
+    for (const part of this.assembly || [s])
+      for (const i of part.items) {
+        const url = i.model ? assets.get(i.model) : files[i.prefab]
+        if (url) this.load(url)
+        const g = furniture(
+          i,
+          part.materials.find((m) => m.id === i.material)?.color,
+          url ? models.get(url) : undefined,
+          part.recipes?.find((r) => r.id === i.prefab),
+        )
+        if (i.prefab === 'light' && !i.model)
+          g.traverse((mesh) => {
+            if (
+              mesh instanceof T.Mesh &&
+              mesh.material instanceof T.MeshStandardMaterial &&
+              mesh.material.emissive.r > 0
+            )
+              this.bulbs.add(mesh.material)
+          })
+        if (i.prefab === 'canvasArt') g.userData.artAngle = rad(i.yawDeg)
+        g.userData.id = i.id
+        g.position.set(i.positionXZ[0], i.baseM, i.positionXZ[1])
+        g.rotation.y = rad(i.yawDeg)
+        this.objects.add(g)
+        if (id === i.id) {
+          const b = new T.BoxHelper(g, 0xfe681e)
+          b.raycast = () => {}
+          this.objects.add(b)
+        }
       }
-    }
-    const { cx, cz, w, d } = this.shell.b,
+    const { cx, cz, w, d } = this.frame(),
       size = Math.max(w, d, 4)
-    this.sun.position.set(cx - size * 0.56, size * 1.1, cz + size * 0.52)
-    this.sun.target.position.set(cx, 0, cz)
+    this.lights.layout(s)
+    if (this.assembly) {
+      const offset = this.sun.position
+        .clone()
+        .sub(this.sun.target.position)
+        .normalize()
+        .multiplyScalar(size * 1.65)
+      this.sun.target.position.set(cx, 0, cz)
+      this.sun.position.copy(this.sun.target.position).add(offset)
+      this.lights.fixtures.forEach((lamp, j) => {
+        const r = this.assembly![j % this.assembly!.length],
+          b = stats(r)
+        lamp.position.set(b.cx, r.room.heightM - 0.3, b.cz)
+      })
+    }
+    if (reset || !this.readOnly) this.temporary = undefined
+    this.contactQuality()
+    this.previewLight(this.temporary || s.lighting || defaults)
+    this.sun.shadow.needsUpdate = true
     Object.assign(this.sun.shadow.camera, {
       left: -size,
       right: size,
@@ -262,23 +450,68 @@ export class Engine {
     if (reset || enter) this.home()
     this.resize()
   }
+  previewLight(v: LightSettings) {
+    if (this.readOnly) this.temporary = v
+    this.lights.apply(v, this.renderer)
+    if (this.quality) this.bounce(this.data)
+    const day = Math.min(1, v.day / 95)
+    for (const shell of this.shells) {
+      shell.shadow.opacity = this.assembly ? 0 : day * 0.105
+      for (const pane of shell.glazing) {
+        pane.color.set('#1a273d').lerp(new T.Color('#edf5ff'), day)
+        pane.opacity = 0.994
+        pane.toneMapped = false
+      }
+    }
+    for (const material of this.bulbs) {
+      material.emissive.copy(lampColor(v.kelvin))
+      material.emissiveIntensity = v.lamps * 0.022
+    }
+    this.dirty = true
+  }
   home() {
     if (!this.data) return
-    const { cx, cz, w, d } = stats(this.data),
+    const { cx, cz, w, d } = this.frame(),
       h = this.data.room.heightM,
       e = edges(this.data)
     this.controls.target.set(cx, h * 0.36, cz)
     this.orbit.position
       .copy(this.controls.target)
       .add(new T.Vector3(0.6, 0.78, 1).multiplyScalar(Math.max(w, d) * 2))
-    this.orbit.zoom = 1
+    this.orbit.zoom = this.assembly ? 0.86 : 1
     this.controls.update()
     let start: Point = [cx, cz + d * 0.32]
     if (!inside(start, e))
       start = add(add(e[0].a, e[0].u, e[0].len * 0.5), e[0].n, 0.15)
     this.walk.position.set(start[0], Math.min(1.57, h * 0.78), start[1])
+    if (this.assembly) this.startAt(this.data)
     this.walk.rotation.set(-0.09, 0, 0)
     this.walk.fov = 68
+    if (
+      !this.assembly &&
+      this.data.variantId === 'A' &&
+      this.data.roomId === 'showcase_hotel'
+    ) {
+      this.walk.position.set(6.35, 1.57, 9.26)
+      this.walk.rotation.set(0.064, -0.108, 0)
+      this.walk.fov = 74
+    }
+    if (
+      !this.assembly &&
+      this.data.variantId === 'A' &&
+      this.data.roomId === 'showcase_gallery'
+    ) {
+      this.walk.position.set(6.95, 1.57, 7.85)
+      this.walk.rotation.set(-0.03, 0.25, 0)
+    }
+    if (
+      !this.assembly &&
+      this.data.variantId === 'A' &&
+      this.data.roomId === 'showcase_cafe'
+    ) {
+      this.walk.position.set(6.3, 1.55, 6.37)
+      this.walk.rotation.set(-0.09, 0.36, 0)
+    }
     this.resize()
   }
   resize() {
@@ -292,7 +525,7 @@ export class Engine {
         Math.floor(w * this.renderer.getPixelRatio())
     )
       this.renderer.setSize(w, h)
-    const b = stats(this.data),
+    const b = this.frame(),
       aspect = w / h,
       half =
         Math.max(
@@ -337,6 +570,7 @@ export class Engine {
   }
   down = (ev: PointerEvent) => {
     if (!this.shell || ev.button !== 0 || !ev.isPrimary) return
+    if (this.readOnly && this.mode === 'orbit') return
     const ray = this.ray(ev)
     const hit = ray
       .intersectObjects([this.objects, this.shell.group])
@@ -361,6 +595,7 @@ export class Engine {
       y: ev.clientY,
       id,
       axis,
+      door: obj?.userData.door,
       start: hit?.point || new T.Vector3(),
       plane,
       scene: s,
@@ -423,6 +658,7 @@ export class Engine {
       if (i) {
         const g = this.objects.children.find((o) => o.userData.id === i.id)!
         g.position.set(i.positionXZ[0], i.baseM, i.positionXZ[1])
+        this.sun.shadow.needsUpdate = true
         for (const h of this.objects.children)
           if (h instanceof T.BoxHelper) h.update()
         this.dirty = true
@@ -436,10 +672,34 @@ export class Engine {
     if (!p || !ev.isPrimary) return
     this.pointer = undefined
     this.controls.enabled = this.mode === 'orbit'
+    if (
+      this.mode === 'walk' &&
+      p.door &&
+      ev.type === 'pointerup' &&
+      Math.hypot(p.x - ev.clientX, p.y - ev.clientY) < 5
+    ) {
+      const angle = p.door.next()
+      if (this.readOnly || p.door.o.locked) {
+        p.door.set(angle)
+        this.dirty = true
+      } else {
+        const s = structuredClone(p.scene)
+        const door = s.openings.find((o) => o.id === p.id)
+        if (door) {
+          door[p.door.field] = angle
+          this.commit(s)
+          this.select(p.id)
+        }
+      }
+      return
+    }
     if (p.drag) {
       this.commit(p.drag)
       this.select(p.id)
-    } else if (Math.hypot(p.x - ev.clientX, p.y - ev.clientY) < 5)
+    } else if (
+      !this.readOnly &&
+      Math.hypot(p.x - ev.clientX, p.y - ev.clientY) < 5
+    )
       this.select(p.id)
   }
   key = (e: KeyboardEvent) => {
@@ -502,7 +762,22 @@ export class Engine {
             )
           )
         })
-        if (inside(p, e) || door) pos.copy(next)
+        if (this.canWalk) {
+          // Substep so a very thin pair of walls cannot be crossed in one frame.
+          const count = Math.ceil(Math.abs(step[k]) / 0.012)
+          for (let j = 0; j < count; j++) {
+            const q = pos.clone()
+            q[k] += step[k] / count
+            if (!this.canWalk([q.x, q.z])) break
+            pos.copy(q)
+          }
+        } else if (inside(p, e) || door) pos.copy(next)
+      }
+      if (this.assembly) {
+        const i = this.assembly.findIndex((s) =>
+          inside([pos.x, pos.z], edges(s)),
+        )
+        this.reportRoom(i)
       }
       this.dirty = true
     }
@@ -511,13 +786,39 @@ export class Engine {
   draw() {
     if (!this.shell) return
     const view = this.camera.getWorldDirection(new T.Vector3())
-    this.shell.ceiling.visible = this.mode === 'walk'
-    for (const { e, wall, cut } of this.shell.walls) {
-      wall.visible =
-        this.mode === 'walk' || e.n[0] * view.x + e.n[1] * view.z < 0.01
-      cut.visible = !wall.visible
+    for (const shell of this.shells) {
+      shell.ceiling.visible = this.mode === 'walk'
+      for (const { e, wall, cut } of shell.walls) {
+        const visible =
+          this.mode === 'walk' || e.n[0] * view.x + e.n[1] * view.z < 0.01
+        if (wall.visible !== visible) this.sun.shadow.needsUpdate = true
+        wall.visible = visible
+        cut.visible = !wall.visible
+      }
     }
-    this.renderer.render(this.scene, this.camera)
+    for (const obj of this.objects.children) {
+      const a = obj.userData.artAngle
+      if (a !== undefined)
+        obj.visible =
+          this.mode === 'walk' ||
+          Math.sin(a) * view.x + Math.cos(a) * view.z < 0
+    }
+    const restore =
+      this.mode === 'walk'
+        ? this.reflection.draw(
+            this.renderer,
+            this.scene,
+            this.walk,
+            this.objects,
+          )
+        : undefined
+    try {
+      if (this.quality)
+        this.quality.draw(this.renderer, this.scene, this.camera)
+      else this.renderer.render(this.scene, this.camera)
+    } finally {
+      restore?.()
+    }
     this.dirty = false
   }
   shot() {

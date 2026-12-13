@@ -1,0 +1,36 @@
+{
+  "id": "custom_bench",
+  "name": "橡木软凳",
+  "parts": [
+    {
+      "shape": "box",
+      "size": [
+        1.2,
+        0.35,
+        0.42
+      ],
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "material": "oak"
+    },
+    {
+      "shape": "box",
+      "size": [
+        1.24,
+        0.1,
+        0.46
+      ],
+      "at": [
+        0,
+        0.35,
+        0
+      ],
+      "material": "fabric",
+      "color": "#82927B",
+      "radius": 0.04
+    }
+  ]
+}

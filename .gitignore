@@ -1,6 +1,10 @@
 node_modules/
 dist/
 .test-results/
+/建模测试/
+/tests/
+/docs/testing.md
+/tools/photo-rooms.mjs
 *.log
 .agents/skills/sculta/
 .env*
@@ -8,3 +12,23 @@ dist/
 *.local
 Thumbs.db
 models/*.glb
+# Bundled, synthetic samples and their static previews only.
+!/skills/snap2space/references/bench.json
+!/skills/snap2space/references/catalog.json
+!/public/samples/hotel.webp
+!/public/samples/gallery.webp
+!/public/samples/cafe.webp
+!/public/samples/salon.webp
+!/public/thumbs/velvet.webp
+!/public/thumbs/shellSeat.webp
+!/public/thumbs/reception.webp
+!/public/thumbs/rings.webp
+!/public/thumbs/column.webp
+!/public/thumbs/canvasArt.webp
+!/public/thumbs/plinth.webp
+!/public/thumbs/pendant.webp
+!/public/thumbs/tree.webp
+!/public/thumbs/lowTable.webp
+!/public/thumbs/benchSeat.webp
+!/public/thumbs/espresso.webp
+!/public/thumbs/barStool.webp

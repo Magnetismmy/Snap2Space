@@ -11,16 +11,29 @@ import {
   type Scene,
   type Point,
 } from './core'
-import { presets } from './catalog'
+import { DoorPlan } from './DoorPlan'
+import { doorIssues } from './core'
+import { doorSpec } from '../skills/snap2space/scripts/doors.mjs'
+import { library } from './catalog'
 type Props = {
   s: Scene
   active: string
   pick: (id: string) => void
   commit: (s: Scene) => void
+  readOnly?: boolean
   mini?: boolean
   zoom?: number
 }
-export function Plan({ s, active, pick, commit, mini, zoom = 1 }: Props) {
+export function Plan({
+  s,
+  active,
+  pick,
+  commit,
+  mini,
+  readOnly,
+  zoom = 1,
+}: Props) {
+  const presets = library(s)
   const drag = useRef<{ id: string; start: Point; vertex: boolean } | null>(
       null,
     ),
@@ -28,8 +41,15 @@ export function Plan({ s, active, pick, commit, mini, zoom = 1 }: Props) {
   const data = draft || s,
     e = edges(data),
     b = stats(s),
-    w = (b.w + 1.9) / zoom,
-    h = (b.d + 1.9) / zoom
+    issues = doorIssues(data),
+    margin = Math.max(
+      0.95,
+      ...data.openings
+        .filter((o) => o.kind === 'door' && o.swing === 'out')
+        .map((o) => doorSpec(o).span + data.room.thicknessM + 0.18),
+    ),
+    w = (b.w + margin * 2) / zoom,
+    h = (b.d + margin * 2) / zoom
   function point(ev: PointerEvent): Point {
     const svg = ev.currentTarget as SVGSVGElement,
       p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(
@@ -42,7 +62,7 @@ export function Plan({ s, active, pick, commit, mini, zoom = 1 }: Props) {
       class={mini ? 'mini' : 'plan'}
       viewBox={[b.cx - w / 2, b.cz - h / 2, w, h].join(' ')}
       onPointerDown={(ev) => {
-        if (mini) return
+        if (mini || readOnly) return
         const el = (ev.target as Element).closest('[data-id]'),
           id = el?.getAttribute('data-id') || ''
         pick(id)
@@ -119,7 +139,13 @@ export function Plan({ s, active, pick, commit, mini, zoom = 1 }: Props) {
                 rx={
                   ['tea', 'plant', 'light'].includes(i.prefab) ? w / 2 : 0.065
                 }
-                stroke={active === i.id ? '#ff6a21' : '#847969'}
+                stroke={
+                  issues.some((x) => x.items.includes(i))
+                    ? '#c52d20'
+                    : active === i.id
+                      ? '#ff6a21'
+                      : '#847969'
+                }
                 fill={
                   active === i.id
                     ? '#ffd9ba'
@@ -151,12 +177,13 @@ export function Plan({ s, active, pick, commit, mini, zoom = 1 }: Props) {
             ')'
           }
         >
-          <line
+          <rect
             data-id={l.wall.id}
-            x1="0"
-            x2={l.len}
-            stroke={active === l.wall.id ? '#fa7026' : '#454441'}
-            stroke-width={0.15}
+            x="0"
+            y="-.075"
+            width={l.len}
+            height=".15"
+            fill={active === l.wall.id ? '#fa7026' : '#454441'}
           />
           {!mini && (
             <text
@@ -177,6 +204,7 @@ export function Plan({ s, active, pick, commit, mini, zoom = 1 }: Props) {
           {l.holes.map((o) => (
             <g
               data-id={o.id}
+              data-door={o.kind === 'door' ? o.id : undefined}
               transform={'translate(' + (o.centerM - o.widthM / 2) + ' 0)'}
             >
               <rect
@@ -188,21 +216,11 @@ export function Plan({ s, active, pick, commit, mini, zoom = 1 }: Props) {
                 fill={o.kind === 'door' ? 'white' : '#bbe2ea'}
               />
               {o.kind === 'door' && (
-                <path
-                  d={
-                    'M0 0V' +
-                    o.widthM +
-                    ' A' +
-                    o.widthM +
-                    ' ' +
-                    o.widthM +
-                    ' 0 0 0 ' +
-                    o.widthM +
-                    ' 0'
-                  }
-                  stroke="#9b9181"
-                  fill="none"
-                  stroke-width=".025"
+                <DoorPlan
+                  o={o}
+                  thickness={data.room.thicknessM}
+                  active={active === o.id}
+                  blocked={issues.some((x) => x.id === o.id && x.blocked)}
                 />
               )}
             </g>

@@ -31,6 +31,7 @@
       "minLength": 1,
       "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
     },
+    "sceneLocked": { "type": "boolean" },
     "revision": {
       "type": "integer",
       "minimum": 0
@@ -114,6 +115,127 @@
         "$ref": "#/$defs/note"
       },
       "minItems": 0
+    },
+    "lighting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kelvin",
+        "day",
+        "lamps",
+        "exposure"
+      ],
+      "properties": {
+        "kelvin": {
+          "type": "number",
+          "minimum": 2400,
+          "maximum": 6500
+        },
+        "day": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "lamps": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "exposure": {
+          "type": "number",
+          "minimum": 50,
+          "maximum": 160
+        }
+      }
+    },
+    "recipes": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "parts"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^custom_[a-z0-9_]{1,40}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "parts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shape",
+                "size",
+                "at",
+                "material"
+              ],
+              "properties": {
+                "shape": {
+                  "enum": [
+                    "box",
+                    "cylinder",
+                    "sphere"
+                  ]
+                },
+                "size": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 12
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "at": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -12,
+                    "maximum": 12
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "material": {
+                  "enum": [
+                    "oak",
+                    "walnut",
+                    "fabric",
+                    "leather",
+                    "steel",
+                    "brass",
+                    "paint",
+                    "stone",
+                    "ceramic"
+                  ]
+                },
+                "color": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                "radius": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -196,6 +318,109 @@
         },
         "locked": {
           "type": "boolean"
+        },
+        "doorType": {
+          "enum": [
+            "single",
+            "double",
+            "sliding",
+            "roller",
+            "passage"
+          ]
+        },
+        "swing": {
+          "enum": [
+            "in",
+            "out"
+          ]
+        },
+        "hinge": {
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "doorFinish": {
+          "enum": [
+            "oak",
+            "walnut",
+            "white",
+            "glass"
+          ]
+        },
+        "angleDeg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 90
+        },
+        "clearanceM": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 2
+        },
+        "openPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "slideTo": {
+          "enum": [
+            "left",
+            "right"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "window"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "doorType"
+              ]
+            },
+            {
+              "required": [
+                "swing"
+              ]
+            },
+            {
+              "required": [
+                "hinge"
+              ]
+            },
+            {
+              "required": [
+                "doorFinish"
+              ]
+            },
+            {
+              "required": [
+                "angleDeg"
+              ]
+            },
+            {
+              "required": [
+                "clearanceM"
+              ]
+            },
+            {
+              "required": [
+                "openPercent"
+              ]
+            },
+            {
+              "required": [
+                "slideTo"
+              ]
+            }
+          ]
         }
       }
     },
