@@ -1,0 +1,29 @@
+{
+  "name": "snap2space",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5180",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:ui": "node tests/ui.mjs && node tests/directory.mjs",
+    "bake": "node tests/bake.mjs"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "fflate": "^0.8.2",
+    "lucide-preact": "^0.544.0",
+    "preact": "^10.27.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "@types/wicg-file-system-access": "^2023.10.6",
+    "playwright": "^1.55.0",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.0"
+  }
+}

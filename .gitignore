@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.test-results/
+*.log
+.agents/skills/sculta/
+.env*
+.codex/
+*.local
+Thumbs.db
+models/*.glb

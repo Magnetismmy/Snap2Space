@@ -1,0 +1,144 @@
+{
+  "version": "0.1",
+  "roomId": "salon",
+  "variantId": "A",
+  "revision": 1,
+  "name": "街角理发店 · 方案 A",
+  "brief": "两个理发工位，入口旁留等候区。",
+  "sources": [],
+  "room": {
+    "heightM": 3.2,
+    "thicknessM": 0.12,
+    "floor": "oak",
+    "ceiling": "white",
+    "walls": [
+      {
+        "id": "w0",
+        "startXZ": [
+          0,
+          0
+        ],
+        "material": "white"
+      },
+      {
+        "id": "w1",
+        "startXZ": [
+          8,
+          0
+        ],
+        "material": "white"
+      },
+      {
+        "id": "w2",
+        "startXZ": [
+          8,
+          5
+        ],
+        "material": "white"
+      },
+      {
+        "id": "w3",
+        "startXZ": [
+          0,
+          5
+        ],
+        "material": "white"
+      }
+    ]
+  },
+  "openings": [
+    {
+      "id": "entry",
+      "wallId": "w2",
+      "kind": "door",
+      "centerM": 2,
+      "widthM": 1.2,
+      "heightM": 2.3,
+      "sillM": 0
+    },
+    {
+      "id": "glass",
+      "wallId": "w2",
+      "kind": "window",
+      "centerM": 5.5,
+      "widthM": 3,
+      "heightM": 2.4,
+      "sillM": 0.35
+    }
+  ],
+  "materials": [
+    {
+      "id": "white",
+      "preset": "paint",
+      "color": "#F3F0EA"
+    },
+    {
+      "id": "oak",
+      "preset": "wood",
+      "color": "#C69F76"
+    }
+  ],
+  "items": [
+    {
+      "id": "chair0",
+      "prefab": "barberChair",
+      "positionXZ": [
+        2,
+        1.4
+      ],
+      "baseM": 0,
+      "yawDeg": 180,
+      "sizeWHD": [
+        0.75,
+        1.1,
+        0.9
+      ]
+    },
+    {
+      "id": "chair1",
+      "prefab": "barberChair",
+      "positionXZ": [
+        4.5,
+        1.4
+      ],
+      "baseM": 0,
+      "yawDeg": 180,
+      "sizeWHD": [
+        0.75,
+        1.1,
+        0.9
+      ]
+    },
+    {
+      "id": "bench",
+      "prefab": "sofa",
+      "positionXZ": [
+        2.5,
+        4.35
+      ],
+      "baseM": 0,
+      "yawDeg": 180,
+      "sizeWHD": [
+        2,
+        0.85,
+        0.8
+      ]
+    }
+  ],
+  "notes": [
+    {
+      "id": "n1",
+      "targetId": "salon",
+      "author": "agent",
+      "text": "演示尺寸为估算值，未实测。",
+      "status": "info"
+    },
+    {
+      "id": "n2",
+      "targetId": "bench",
+      "author": "user",
+      "text": "等候区换成两把单椅。",
+      "status": "pending"
+    }
+  ]
+}

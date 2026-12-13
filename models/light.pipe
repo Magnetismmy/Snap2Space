@@ -1,0 +1,5 @@
+units("m")
+cord = cyl(0.009,0.60,at=(0,0,0.61)) | mat("carbon",color=(0.02,0.016,0.012))
+socket = cyl(0.058,0.094,at=(0,0,0.376)) | mat("brass",color=(0.71,0.41,0.14),metallic=0.55)
+globe = sphere(0.19,at=(0,0,0.19)) | mat("opal",color=(1,0.88,0.68),emissive=(0.38,0.31,0.19))
+cup = cyl(0.065,0.028,at=(0,0,0.906)) | mat("black",color=(0.016,0.012,0.01))
