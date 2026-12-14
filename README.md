@@ -32,6 +32,14 @@ Snap2Space 是一款轻量级 Web 室内建模与软装预演工具。为小店�
 | ![平面布局](docs/screenshots/plan.png) | ![第一人称漫游](docs/screenshots/walk.png) |
 | 拖动墙面、顶点和家具，检查布局。 | WASD 或方向键移动，拖动环视。手机端可使用屏幕方向键。 |
 
+### 已经有 JSON？直接打开场景
+
+点击顶部 **导入场景**，选择文件、拖放文件或点 **粘贴 JSON 文本 → 识别并导入**。也可以把一个 JSON 文件直接拖到画布上。
+
+- **完整 SceneJSON** 会添加为新房间，保留原方案。
+- **Agent 提案** 会在原方案中预览，点「接受提案」后生效。关联目录后可直接读取最新提案。
+- **完整 ZIP** 会切换工程，请先备份当前草稿。`project.json` 是索引，请通过项目菜单打开它所在的目录。
+
 ### 最近更新
 
 | 想解决的问题 | 在工作台里试一试 |
@@ -51,7 +59,7 @@ Snap2Space 是一款轻量级 Web 室内建模与软装预演工具。为小店�
 ### 试一次真实的改店流程
 
 1. **建空间。** 点击左上角项目名，新建矩形或 L 型房间。进入平面图调整轮廓，选墙加门窗。知道一面墙的实测长度，就能校准整个方案的比例。
-2. **试摆家具。** 从 34 个内置组件中选择理发椅、镜台、前台、展示架、沙发或绿植。拖动落位，旋转、缩放、替换，锁定满意的对象。也可导入本地 GLB 或资源内嵌的 glTF。
+2. **试摆家具。** 从 41 个内置组件中选择理发椅、镜台、前台、展示架、沙发或绿植。拖动落位，旋转、缩放、替换，锁定满意的对象。也可导入本地 GLB 或资源内嵌的 glTF。
 3. **换个风格。** 复制方案 A，用橡木、微水泥或色卡试搭方案 B。选中墙面，从现场照片拖选四角，矫正透视后贴回墙上。
 4. **带客户看。** 从鸟瞰切到第一人称，导出当前视角的高清 PNG。清单可以导出 CSV，附地面、扣除门窗后的净墙面积和家具数量。
 
@@ -74,13 +82,18 @@ Snap2Space 是一款轻量级 Web 室内建模与软装预演工具。为小店�
 网页不调用模型服务。你可以将照片、标注户型图、草图和风格参考图分房间导入，再让具备视觉和文件读写能力的外部 Agent 估算轮廓、开口、材质与家具位置。
 
 1. 点击 **导入素材**，为图片选择类型，填写需求。在 **修改意见** 中保存后续建议。
-2. 将工程关联到本机空目录，或导出完整 ZIP 并解压。把该目录作为 Agent 工作区，发送以下指令。
+2. 点击左上角房间名 → **选择工程目录**。含 project.json 的目录自动打开，空目录保存当前项目并绑定。绑定后约每 3 秒及切回窗口时检查工程、已引用图片与当前方案提案。把新照片放进工程的 inbox，在「导入素材 → 目录图片」中确认导入。编辑和磁盘同时变化时会暂停同步，先导出 ZIP 保留草稿。重开浏览器若权限过期，点项目菜单中的「重新连接」。也可导出完整 ZIP 并解压。
+3. 在项目菜单的 Agent 提案中复制带房间 ID 的指令。使用本机 Vite 启动时，源码目录的 `node tools/current-project.mjs` 检查最近登记的同步目标。默认尝试用户主目录下 Snap2Space-Private 内的同名子目录、源码目录及建模测试下的同名子目录。其他位置请在「Agent 定位」粘贴一次绝对路径。本机登记使用已忽略的 snap2space-current.local，仅包含路径提示、当前方案标识和时间。静态站可复制指令并手动指定目录。
 
 > 请读 skills/snap2space/SKILL.md，先检查当前方案是否锁定。若可编辑，请查看全部素材和待处理意见，保留锁定对象，核对门前净空和家具尺寸，生成候选提案。标明估算尺寸、缩放过的家具和需要复尺的位置。
 
-3. 在 **修改意见 → 读取 Agent 提案** 中查看候选场景。已关联目录时点击「从 … 读取提案」，解压 ZIP 的用户选择「手动导入提案 JSON」。确认后应用或放弃。锁定、解锁或继续编辑会改变修订号，旧提案需基于最新方案重新生成。
+4. 在 **修改意见 → 读取 Agent 提案** 中查看候选场景。绑定目录后会自动列出匹配当前版本的提案，解压 ZIP 的用户选择「手动导入提案 JSON」。确认后应用或放弃。锁定、解锁或继续编辑会改变修订号，旧提案需基于最新方案重新生成。
 
-**选家具或造新款**　先查 [34 件内置家具与默认尺寸](skills/snap2space/references/catalog.json)。需要新款时，让 Agent 读工程中的 [Skill](skills/snap2space/SKILL.md) 并复制 [JSON 样例](skills/snap2space/references/bench.json)。从工程根目录运行 `node skills/snap2space/scripts/furniture.mjs furniture.json --propose` 可检查配方、计算尺寸并生成候选方案。脚本按配方原尺寸寻找地面空位。要使用网页智能缩放，可从模型库右上角直接导入家具 JSON。旧工程请先用新版网页重新导出 ZIP，以取得更新后的脚本。
+**分层推演**　「拼接」中按楼层检查门洞。漫游进入标记的楼梯平台后，可用「上楼」或「下楼」到达相邻平台。层间切换使用起点跳转。运行 `node skills/snap2space/scripts/validate.mjs --layout` 检查工程中的连接与独立区域。
+
+**批量和标注**　项目菜单可将当前方案复制为独立房间。上传前选「加入当前房间」或「一图一间」，再选普通或全景。「一图一间」按文件名创建空房并绑定各自图片，等待 Agent 提案。全景图下点击「标注墙角」，点图添加竖线，拖动线和两端圆点，允许画外延伸 8%。不确定的端点留空。标注会保存进 SceneJSON，工程和 ZIP 自带 [切分工具](skills/snap2space/scripts/pano_views.py) 和 [Agent 操作说明](skills/snap2space/SKILL.md)。
+
+**选家具或造新款**　先查 [41 件内置家具与默认尺寸](skills/snap2space/references/catalog.json)。需要新款时，让 Agent 读工程中的 [Skill](skills/snap2space/SKILL.md) 并复制 [JSON 样例](skills/snap2space/references/bench.json)。从工程根目录运行 `node skills/snap2space/scripts/furniture.mjs furniture.json --propose` 可检查配方、计算尺寸并生成候选方案。脚本按配方原尺寸寻找地面空位。要使用网页智能缩放，可从模型库右上角直接导入家具 JSON。旧工程请先用新版网页重新导出 ZIP，以取得更新后的脚本。
 
 **素材隐私**　请把项目目录、照片、提案和导出的 ZIP 放在源码仓库之外，避免意外提交到 Git。浏览器仅处理本地项目。外部 Agent 是否上传素材、如何收费，由你选用的工具及配置决定。请在交给 Agent 前检查图片中的个人信息。
 
@@ -103,8 +116,13 @@ npm run dev
 | --- | --- |
 | `npm run build` | 类型检查与静态构建 / Type-check and build the static site in `dist/` |
 | `npm run preview` | 预览生产构建 / Preview the production build |
-| `npm test` | 几何和协议测试 / Geometry and schema tests |
+| `npm test` | 几何、协议与提案评分器自检 / Geometry, schema and evaluator tests |
 | `npm run test:ui` | 本机需启动开发服务器和安装 Chrome / Browser checks with Chrome and the dev server running on port 5180 |
+| `npm run test:panorama` | 全景标注、一图一间、目录同步、冲突保护与工程往返，测试自行启动临时服务 |
+| `npm run test:doors` | 门型、净空与漫游 / Door controls and walkthrough checks |
+| `node tests/fixtures-ui.mjs` | 场景锁与家具预览 / Scene lock and furniture preview checks |
+
+[开发测试与 Agent 评测 / Testing and agent evaluation](docs/testing.md) · 离线工程、统一任务与验收记录 / Offline fixtures, tasks and evaluation sheets. 这三项浏览器测试命令均需 Chrome 和本地开发服务器。All three browser checks require Chrome and the dev server on port 5180.
 
 **手机游览**　将 `dist/` 放到可访问的静态站点，或在可信局域网中运行 `npm run preview -- --host 0.0.0.0` 并打开终端显示的 Network 地址。手机与电脑的草稿独立，使用 ZIP 传递方案。仅在可信网络中开启局域网预览，结束后按 Ctrl+C。
 
@@ -113,6 +131,14 @@ npm run dev
 ## English
 
 Imagine showing a client two layouts while you are still discussing the brief. **Snap2Space** lets you move the reception desk, swap a sofa for a pair of chairs, and walk in from the entrance to see what changed. Visit the hotel lobby, coffee house, gallery or salon. Each showcase protects variant A. Click **复制后编辑** to start your own copy. The editor runs in a browser with no account, API key, or external asset pack required.
+
+### Already have JSON?
+
+Click **导入场景** (Import scene) in the header. Choose or drop a file, or use **粘贴 JSON 文本 → 识别并导入** to paste the output directly. You can also drop a single JSON file onto the canvas.
+
+- A standalone SceneJSON opens as a new room alongside the original.
+- An agent proposal opens for review in its original variant. Click **接受提案** to apply it. Linked folders also support reading the latest matching proposal.
+- A full ZIP switches projects. Back up your draft first. For a `project.json` index, open its containing folder from the project menu.
 
 ### What's new
 
@@ -129,7 +155,7 @@ An object lock protects one item, wall or opening. A scene lock protects the cur
 ### Design a space you can walk through
 
 - **Sketch the shell.** Start with a rectangle or an L-shaped room. Drag vertices and walls, cut doors and windows, and calibrate the layout with one measured length.
-- **Furnish in 3D.** Place, rotate, resize, replace and lock objects from 34 built-in presets. Import a GLB or a self-contained glTF when you have a product model.
+- **Furnish in 3D.** Place, rotate, resize, replace and lock objects from 41 built-in presets. Import a GLB or a self-contained glTF when you have a product model.
 - **Try the actual finish.** Apply a material swatch or mark four corners on a wall photo to correct perspective and use it as a texture.
 - **Compare and present.** Duplicate a variant, switch between floor plan, orbit and first-person views, then export a high-resolution PNG and CSV takeoff with net wall area, floor area and furniture counts.
 
@@ -149,7 +175,7 @@ Open **光照** in orbit or walk mode to choose daylight, warm living room, neut
 
 ### Bring your own visual agent
 
-Add photos, sketches, plans and style references under **导入素材**. Leave feedback under **修改意见**. Save the project to an empty folder, or export and unpack the ZIP. Open that folder with a vision-capable agent that can read and write files.
+Add photos, sketches, plans and style references under **导入素材**. Leave feedback under **修改意见**. Choose a project folder to open an existing project or save into an empty directory. Alternatively, export and unpack the ZIP. Open that folder with a vision-capable agent that can read and write files.
 
 > Read skills/snap2space/SKILL.md. Check the scene lock first. If editable, review all room references and pending feedback. Preserve locked objects, check door clearance and write a proposal. List estimated dimensions, scaled items and measurements to verify on site.
 

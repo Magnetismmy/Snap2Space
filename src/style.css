@@ -669,6 +669,25 @@ button.menu {
   padding: 24px;
   background: #fff8f1;
 }
+.captureGuide {
+  margin: 0 0 12px;
+  background: #f5f5f1;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.captureGuide summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.captureGuide ol {
+  padding-left: 20px;
+  margin: 8px 0 0;
+}
+.captureGuide li + li {
+  margin-top: 6px;
+}
 .sources {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -735,12 +754,48 @@ div.crop:not(.modal) {
   background: white;
   color: #333;
   line-height: 1.9;
-  max-height: 35vh;
-  overflow: auto;
-  min-width: 280px;
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 94%);
+  max-height: min(440px, max(230px, 46%), 90%);
+  bottom: min(78px, 9%);
+  gap: 8px;
 }
-.review b {
-  display: block;
+.reviewBody {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+  scrollbar-color: #a6a69e #f1f1ed;
+  padding-right: 8px;
+}
+.reviewBody:focus-visible {
+  outline: 2px solid #ed692c;
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+.reviewing .toast {
+  top: 72px;
+  bottom: auto;
+  pointer-events: none;
+}
+.reviewSummary {
+  white-space: pre-wrap;
+}
+.reviewActions {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  justify-content: flex-end;
+}
+@media (max-height: 480px) {
+  .review {
+    padding: 8px 12px;
+    gap: 4px;
+    bottom: 5%;
+  }
 }
 .reviewing aside,
 .reviewing header,
@@ -879,7 +934,7 @@ div.crop:not(.modal) {
     width: max-content;
   }
   .review {
-    width: 82%;
+    padding-inline: 12px;
   }
   .modal {
     padding: 16px;
@@ -1270,5 +1325,361 @@ div.crop:not(.modal) {
 @media (max-width: 1360px) {
   .sceneLock span {
     display: none;
+  }
+}
+
+.importSceneBtn {
+  border: 1px solid #f3c49e;
+  background: #fff3e9;
+  color: #a63f0c;
+  font-weight: 600;
+  padding: 9px 12px;
+}
+.importSceneBtn:hover,
+.jsonDrop:hover,
+.jsonDrop.over {
+  background: #ffe7d6;
+}
+.modal.importScene {
+  width: min(454px, 94vw);
+}
+.jsonDrop {
+  display: flex;
+  width: 100%;
+  padding: 25px 8px;
+  flex-direction: column;
+  border: 1px dashed #e19057;
+  background: #fff8f2;
+  color: #a9440c;
+  border-radius: 12px;
+}
+.jsonDrop svg.lucide {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 4px;
+}
+.jsonDrop span,
+.importHint {
+  color: var(--mute);
+  font-size: 12px;
+  white-space: normal;
+}
+.importHint {
+  display: block;
+  margin: 9px 0 14px;
+}
+.jsonPaste {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.jsonPaste textarea {
+  width: 100%;
+  padding: 10px;
+  resize: vertical;
+  font: 13px/1.5 monospace;
+}
+.modal .importError {
+  padding: 9px 12px;
+  background: #fff1ea;
+  color: #a4320b;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1500px) {
+  header {
+    gap: 7px;
+    padding: 0 12px;
+  }
+  .project {
+    max-width: 16vw;
+  }
+}
+@media (max-width: 1240px) {
+  .brand strong {
+    display: none;
+  }
+  .history {
+    padding: 0 4px;
+  }
+  .project {
+    max-width: 14vw;
+  }
+}
+@media (max-width: 1040px) {
+  header {
+    gap: 4px;
+  }
+  .brand {
+    padding-right: 4px;
+  }
+  .source.outline,
+  .importSceneBtn,
+  header > .primary {
+    padding: 8px;
+  }
+}
+@media (max-width: 930px) {
+  .project {
+    max-width: 30vw;
+  }
+}
+@media (max-width: 620px) {
+  header {
+    padding: 0 7px;
+    gap: 3px;
+  }
+  .libraryLink,
+  .joinLink {
+    display: none;
+  }
+  .project {
+    flex: 1;
+    justify-content: flex-start;
+    max-width: unset;
+    min-width: 0;
+  }
+  header .grow {
+    display: none;
+  }
+  header > .primary .lucide-chevron-down {
+    display: none;
+  }
+}
+@media (max-width: 400px) {
+  .importSceneBtn svg,
+  header > .primary svg {
+    display: none;
+  }
+  .sceneLock,
+  .project {
+    padding: 5px;
+  }
+}
+
+/* Source import and upright panorama coordinates */
+.modal.source,
+.modal.batch {
+  width: min(560px, 95vw);
+}
+.uploadMode {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #f4f3ef;
+  border-radius: 11px;
+  margin: 10px 0;
+}
+.uploadMode button {
+  flex: 1;
+  color: #6d706c;
+  font-size: 13px;
+}
+.uploadMode .selected {
+  font-weight: 600;
+  color: #a74113;
+  background: white;
+  box-shadow: var(--shadow);
+}
+.sources {
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 14px;
+}
+.sources > div {
+  min-width: 0;
+}
+.sources .line {
+  justify-content: space-between;
+  gap: 2px;
+}
+.sources select {
+  flex: 1;
+}
+.sources .markCorners,
+.folderAction,
+.newProposals {
+  background: #fff2e8;
+  color: #b04813;
+  font-weight: 600;
+  font-size: 13px;
+}
+.sources .markCorners {
+  width: 100%;
+}
+.folderInfo {
+  background: #f6f6f3;
+  padding: 10px 14px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.folderInfo summary {
+  cursor: pointer;
+  margin-top: 5px;
+}
+.proposalList {
+  max-height: 33dvh;
+  overflow: auto;
+}
+.modal.panorama {
+  width: min(1240px, 96vw);
+  padding: 18px;
+  max-height: 96dvh;
+}
+.panorama .line.actions {
+  justify-content: flex-end;
+}
+.panoTools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.panoTools label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.panoTools button {
+  background: #f5f5f1;
+}
+.panoScroll {
+  overflow: auto;
+  max-height: 55dvh;
+  border-radius: 12px;
+  background-color: #293232;
+  background-image: radial-gradient(#546060 1px, transparent 1px);
+  background-size: 14px 14px;
+  padding: 14px;
+  overscroll-behavior: contain;
+}
+.panoBoard {
+  position: relative;
+  min-width: 680px;
+  cursor: crosshair;
+  user-select: none;
+}
+.panoFrame {
+  position: absolute;
+  inset: 6.89655%;
+}
+.panoFrame > img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.panoMark {
+  position: absolute;
+  width: 0;
+  z-index: 1;
+}
+.panoMark.chosen {
+  z-index: 2;
+}
+.panoMark button {
+  position: absolute;
+  left: 0;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #f9732b;
+  box-shadow: 0 0 0 1px #29323270;
+  border: 2px solid white;
+  width: 16px;
+  height: 16px;
+  cursor: ns-resize;
+  touch-action: none;
+  padding: 0;
+}
+.panoMark button.unset {
+  background: #23322db3;
+  border-color: white;
+}
+.panoMark [data-part='x'] {
+  top: 0;
+  height: 100%;
+  transform: translateX(-50%);
+  width: 22px;
+  background: none;
+  cursor: ew-resize;
+  border: none;
+  box-shadow: none;
+}
+.panoMark [data-part='x']::before {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 100%;
+  background: #ff782d;
+  box-shadow: 0 0 0 1px #30231855;
+}
+.panoMark.chosen [data-part='x']::before,
+.panoMark.chosen span {
+  background: #00a18b;
+}
+.panoMark [data-part='bottom'] {
+  top: 100%;
+}
+.panoMark [data-part='top'] {
+  top: 0;
+}
+.panoMark span {
+  position: relative;
+  color: white;
+  padding: 3px 6px;
+  background: #ce5117;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  .sources {
+    grid-template-columns: 1fr 1fr;
+  }
+  .panoTools {
+    gap: 4px;
+  }
+  .panoTools button {
+    padding: 6px;
+  }
+  .modal.panorama {
+    padding: 12px;
+  }
+  .panoMark button {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+.modal.panorama .actions .primary {
+  background: #252724;
+  color: white;
+}
+
+@media (max-width: 930px) {
+  header .newProposals {
+    display: none;
+  }
+}
+.modal.source .sources img {
+  object-fit: contain;
+  background: #f0efeb;
+}
+.modal.source .sources img[alt] {
+  font-size: 12px;
+}
+.modal.source details.captureGuide {
+  margin-top: 10px;
+}
+@media (max-width: 850px) {
+  .assemblyTools:has(.primary) {
+    width: min(94vw, 500px);
+    flex-wrap: wrap;
+    justify-content: center;
+    bottom: 64px;
+  }
+  .combined:has(.assemblyTools .primary) .pad {
+    bottom: 203px;
   }
 }

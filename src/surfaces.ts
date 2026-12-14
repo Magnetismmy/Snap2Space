@@ -297,6 +297,7 @@ export function buildRoom(
   return {
     group,
     ceiling,
+    openSky: !!s.room.openSky,
     walls,
     b,
     glazing,

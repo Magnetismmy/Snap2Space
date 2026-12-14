@@ -1,60 +1,59 @@
 import { placed, type Placement } from './layout'
-import { protectedScene } from './showcase'
+import { checkProposal, type Proposal } from './proposal'
+export { checkProposal, type Proposal }
+import validator from '../skills/snap2space/scripts/validate.mjs?raw'
 import { zipSync, unzipSync, strToU8 } from 'fflate'
-import { validate, locks, type Scene } from './core'
+import { validate, type Scene } from './core'
 import catalog from '../skills/snap2space/references/catalog.json?raw'
 import example from '../skills/snap2space/references/bench.json?raw'
 import recipe from '../skills/snap2space/scripts/recipe.mjs?raw'
 import doorHelper from '../skills/snap2space/scripts/doors.mjs?raw'
 import cli from '../skills/snap2space/scripts/furniture.mjs?raw'
+import panoTool from '../skills/snap2space/scripts/pano_views.py?raw'
 import skill from '../skills/snap2space/SKILL.md?raw'
 import schema from '../docs/scene.schema.json?raw'
 export type Project = {
   scenes: Scene[]
   layout?: Placement[]
+  floors?: {
+    name: string
+    description: string
+    layout: Placement[]
+    landingRoomId?: string
+  }[]
   current: number
   files: Record<string, Blob>
 }
-export type Proposal = {
-  baseRevision: number
-  scene: Scene
-  summary: string
-  addressedNoteIds: string[]
-}
 export const path = (s: Scene) => 'rooms/' + s.roomId + '/' + s.variantId + '/'
-export function checkProposal(p: Proposal, s: Scene) {
-  if (protectedScene(s)) throw Error('请先复制只读方案')
-  if (s.sceneLocked) throw Error('场景已锁定，请先解锁或复制方案')
-  if (
-    !!p.scene.sceneLocked !== !!s.sceneLocked ||
-    p.baseRevision !== s.revision ||
-    p.scene.roomId !== s.roomId ||
-    p.scene.variantId !== s.variantId
-  )
-    throw Error('提案版本或方案不匹配，请基于最新工程重新生成')
-  if (!Array.isArray(p.addressedNoteIds) || typeof p.summary !== 'string')
-    throw Error('缺少意见编号或变更说明')
-  validate(p.scene)
-  locks(s, p.scene)
-  if (
-    JSON.stringify(s.notes.filter((n) => n.author === 'user')) !==
-    JSON.stringify(p.scene.notes.filter((n) => n.author === 'user'))
-  )
-    throw Error('候选方案不能篡改用户意见')
-  return p
-}
 const DB = new Promise<IDBDatabase>((resolve, reject) => {
   const r = indexedDB.open('snap2space', 1)
   r.onupgradeneeded = () => r.result.createObjectStore('draft')
   r.onsuccess = () => resolve(r.result)
   r.onerror = () => reject(r.error)
 })
-export async function cache(p?: Project): Promise<Project | undefined> {
+export async function linkedDirectory(): Promise<
+  FileSystemDirectoryHandle | undefined
+> {
+  const db = await DB
+  return new Promise((resolve, reject) => {
+    const query = db.transaction('draft').objectStore('draft').get('directory')
+    query.onsuccess = () => resolve(query.result)
+    query.onerror = () => reject(query.error)
+  })
+}
+export async function cache(
+  p?: Project,
+  root?: FileSystemDirectoryHandle,
+): Promise<Project | undefined> {
   const db = await DB
   return new Promise((resolve, reject) => {
     const t = db.transaction('draft', p ? 'readwrite' : 'readonly'),
       store = t.objectStore('draft'),
       req = p ? store.put(p, 'latest') : store.get('latest')
+    if (p) {
+      if (root) store.put(root, 'directory')
+      else store.delete('directory')
+    }
     t.oncomplete = () => resolve(p || req.result)
     t.onabort = () => reject(t.error)
   })
@@ -66,6 +65,7 @@ export function contents(p: Project) {
     version: '0.1',
     current: p.current,
     layout: p.layout,
+    floors: p.floors,
     scenes: p.scenes.map((s) => ({
       roomId: s.roomId,
       variantId: s.variantId,
@@ -75,8 +75,10 @@ export function contents(p: Project) {
   })
   for (const s of p.scenes) files[path(s) + 'scene.json'] = json(s)
   files['skills/snap2space/SKILL.md'] = skill
+  files['skills/snap2space/scripts/pano_views.py'] = panoTool
   files['skills/snap2space/references/catalog.json'] = catalog
   files['skills/snap2space/references/bench.json'] = example
+  files['skills/snap2space/scripts/validate.mjs'] = validator
   files['skills/snap2space/scripts/recipe.mjs'] = recipe
   files['skills/snap2space/scripts/furniture.mjs'] = cli
   files['skills/snap2space/scripts/doors.mjs'] = doorHelper
@@ -94,21 +96,43 @@ async function handle(
     root = await root.getDirectoryHandle(part, { create })
   return root.getFileHandle(name, { create })
 }
-export async function save(root: FileSystemDirectoryHandle, p: Project) {
+async function writeFile(
+  root: FileSystemDirectoryHandle,
+  key: string,
+  data: string | Blob,
+) {
+  const f = await handle(root, key, true)
+  if (typeof data === 'string' && (await (await f.getFile()).text()) === data)
+    return
+  const w = await f.createWritable()
+  await w.write(data)
+  await w.close()
+}
+export async function installTools(
+  root: FileSystemDirectoryHandle,
+  p: Project,
+) {
+  for (const scene of p.scenes)
+    await proposalDir(root, scene.roomId, scene.variantId, true)
+  for (const [key, data] of Object.entries(contents(p)))
+    if (key.startsWith('skills/')) await writeFile(root, key, data)
+}
+export async function save(
+  root: FileSystemDirectoryHandle,
+  p: Project,
+  previous?: Project,
+) {
+  const old = previous && contents(previous)
   const files = contents(p)
   for (const key of Object.keys(files)
     .filter((k) => k !== 'project.json')
     .concat('project.json')) {
-    const f = await handle(root, key, true),
-      data = files[key]
-    if (data instanceof Blob && (await f.getFile()).size === data.size) continue
+    if (old && old[key] === files[key]) continue
     if (key.endsWith('scene.json')) {
       const [, room, variant] = key.split('/')
       await proposalDir(root, room, variant, true)
     }
-    const w = await f.createWritable()
-    await w.write(data)
-    await w.close()
+    await writeFile(root, key, files[key])
   }
 }
 async function proposalDir(
@@ -122,15 +146,23 @@ async function proposalDir(
     dir = await dir.getDirectoryHandle(name, { create })
   return dir
 }
-export async function proposals(root: FileSystemDirectoryHandle, s: Scene) {
+export async function proposalFiles(root: FileSystemDirectoryHandle, s: Scene) {
   const dir = await proposalDir(root, s.roomId, s.variantId)
   const list: File[] = []
   for await (const f of dir.values())
     if (f.kind === 'file' && f.name.endsWith('.json'))
       list.push(await f.getFile())
-  for (const file of list.sort((a, b) => b.lastModified - a.lastModified)) {
-    const p = JSON.parse(await file.text())
-    if (p.baseRevision === s.revision) return checkProposal(p, s)
+  return list.sort((a, b) => b.lastModified - a.lastModified)
+}
+export async function proposals(root: FileSystemDirectoryHandle, s: Scene) {
+  for (const file of await proposalFiles(root, s)) {
+    let p
+    try {
+      p = JSON.parse(await file.text())
+    } catch {
+      continue
+    }
+    if (p?.baseRevision === s.revision) return checkProposal(p, s)
   }
   throw Error('未发现匹配当前修订号的提案')
 }
@@ -169,6 +201,8 @@ export async function readProject(
     const s = validate(
       JSON.parse(await (await get(path(entry) + 'scene.json')).text()),
     )
+    if (s.revision !== entry.revision)
+      throw Error('磁盘修订号不一致，请等待工程写入完成')
     if (path(s) !== path(entry) || p.scenes.some((t) => path(t) === path(s)))
       throw Error('索引与场景不一致')
     p.scenes.push(s)
@@ -179,7 +213,10 @@ export async function readProject(
     ])
       if (key && !p.files[key]) {
         try {
-          p.files[key] = await get(key)
+          const blob = await get(key)
+          p.files[key] = zip
+            ? blob
+            : new Blob([await blob.arrayBuffer()], { type: blob.type })
         } catch {
           /* material fallback */
         }
@@ -195,6 +232,32 @@ export async function readProject(
       throw Error('无效的拼接布局')
     placed(p.scenes, index.layout)
     p.layout = index.layout
+  }
+  if (index.floors !== undefined) {
+    if (!Array.isArray(index.floors) || !index.floors.length)
+      throw Error('缺少楼层布局')
+    const seen = new Set<string>()
+    for (const floor of index.floors) {
+      if (
+        !floor ||
+        typeof floor.name !== 'string' ||
+        typeof floor.description !== 'string' ||
+        !Array.isArray(floor.layout) ||
+        !floor.layout.length
+      )
+        throw Error('楼层格式错误')
+      if (
+        floor.landingRoomId !== undefined &&
+        !floor.layout.some((t: Placement) => t.roomId === floor.landingRoomId)
+      )
+        throw Error('楼梯平台未包含在当前层')
+      for (const s of placed(p.scenes, floor.layout)) {
+        if (seen.has(s.roomId)) throw Error('同一房间不能在多处重复放置')
+        seen.add(s.roomId)
+      }
+    }
+    p.floors = index.floors
+    p.layout = index.floors[0].layout
   }
   if (!p.scenes[p.current]) throw Error('工程没有活动方案')
   return p

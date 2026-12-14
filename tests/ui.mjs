@@ -23,7 +23,9 @@ async function upload(fn, f) {
   await (await wait).setFiles(f)
 }
 try {
-  console.log(await p.locator('.card img').count())
+  await p.locator('.libraryLink').click()
+  await p.locator('[data-sample=salon]').click()
+  await title('复制为新方案')
   await p.locator('.card img').first().waitFor()
   await snap('view')
   await click('平面图')
@@ -49,7 +51,6 @@ try {
   await p.getByText('涉及锁定对象，请先解锁').waitFor()
   await title('解锁')
   await click('删除')
-  await title('复制为新方案')
   await click('修改意见')
   await p.locator('.writer textarea').fill('改变墙面颜色')
   await click('保存意见')

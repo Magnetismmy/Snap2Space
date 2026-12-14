@@ -8,8 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "test:ui": "node tests/ui.mjs && node tests/directory.mjs",
-    "bake": "node tests/bake.mjs"
+    "test:ui": "node tests/ui.mjs && node tests/directory.mjs && node tests/light.mjs && node tests/custom.mjs && node tests/showcase.mjs && node tests/join.mjs",
+    "bake": "node tests/bake.mjs",
+    "test:panorama": "node tools/test-panorama.mjs",
+    "test:doors": "node tests/doors-ui.mjs"
   },
   "dependencies": {
     "ajv": "^8.17.1",
@@ -21,6 +23,7 @@
   "devDependencies": {
     "@types/three": "^0.180.0",
     "@types/wicg-file-system-access": "^2023.10.6",
+    "esbuild": "^0.28.2",
     "playwright": "^1.55.0",
     "prettier": "^3.10.2",
     "typescript": "^5.9.2",

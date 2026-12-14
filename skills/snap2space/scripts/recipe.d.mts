@@ -8,7 +8,8 @@ export const palette: Record<
   | 'brass'
   | 'paint'
   | 'stone'
-  | 'ceramic',
+  | 'ceramic'
+  | 'mirror',
   string
 >
 export type Part = {

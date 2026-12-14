@@ -15,6 +15,7 @@ import { DoorPlan } from './DoorPlan'
 import { doorIssues } from './core'
 import { doorSpec } from '../skills/snap2space/scripts/doors.mjs'
 import { library } from './catalog'
+import { frontSpec } from './facing'
 type Props = {
   s: Scene
   active: string
@@ -227,6 +228,28 @@ export function Plan({
           ))}
         </g>
       ))}
+      {/* Keep facing markers visible even when the front touches a wall. */}
+      {!mini &&
+        data.items.map((i) => {
+          const front = frontSpec(i)
+          if (!front) return null
+          const [w, , d] = i.sizeWHD
+          const offset = i.baseM > 0.5 && w > 1 ? -w / 4 : 0
+          return (
+            <path
+              class="frontArrow"
+              data-front={i.id}
+              transform={`translate(${i.positionXZ.join(' ')}) rotate(${-i.yawDeg}) translate(${offset} ${d / 2}) scale(${Math.min(1, w / 0.42)})`}
+              d="M-.094 -.05 L0 .072 L.094 -.05 L0 -.017 Z"
+              fill={active === i.id ? '#b13d07' : '#385955'}
+              stroke="#fffdf8"
+              stroke-width=".015"
+              stroke-linejoin="round"
+              pointer-events="none"
+              aria-label={'正面：' + front.frontDescription}
+            />
+          )
+        })}
       {!mini &&
         e.map((l) => (
           <circle

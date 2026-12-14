@@ -17,7 +17,7 @@ page.on('pageerror', (e) => console.error(e.message, e.stack?.slice(0, 400)))
 page.on('console', (m) => {
   if (m.type() === 'error') console.error(m.text().slice(0, 250))
 })
-await page.goto('http://127.0.0.1:5180/', {
+await page.goto(process.env.SNAP2SPACE_TEST_URL || 'http://127.0.0.1:5180/', {
   waitUntil: 'networkidle',
   timeout: 60000,
 })

@@ -9,6 +9,7 @@ export const palette = {
   paint: '#eeece6',
   stone: '#bcb8b0',
   ceramic: '#ecebe4',
+  mirror: '#c9d3d4',
 }
 const shapes = ['box', 'cylinder', 'sphere']
 function object(v, keys, path) {

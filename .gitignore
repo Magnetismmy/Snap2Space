@@ -2,7 +2,18 @@ node_modules/
 dist/
 .test-results/
 /建模测试/
-/tests/
+/tests/*
+# Synthetic coverage required by the package scripts. Keep local datasets private.
+!/tests/light.mjs
+!/tests/custom.mjs
+!/tests/showcase.mjs
+!/tests/join.mjs
+!/tests/doors-ui.mjs
+!/tests/doors.test.mjs
+!/tests/layout.test.mjs
+!/tests/recipe.test.mjs
+!/tests/validator.test.mjs
+!/tests/facing.test.mjs
 /docs/testing.md
 /tools/photo-rooms.mjs
 *.log
@@ -32,3 +43,20 @@ models/*.glb
 !/public/thumbs/benchSeat.webp
 !/public/thumbs/espresso.webp
 !/public/thumbs/barStool.webp
+
+# Private production files and legacy promo tooling
+/docs/promo/
+/tools/promo.mjs
+/tools/promo-*
+/tools/tide-*
+/Tide/
+/.video-studio/
+/promo-output/
+
+!/public/thumbs/guestChair.webp
+!/public/thumbs/sinkUnit.webp
+!/public/thumbs/basinUnit.webp
+!/public/thumbs/frostScreen.webp
+!/public/thumbs/bambooBlind.webp
+!/public/thumbs/spotTrack.webp
+!/public/thumbs/extractor.webp

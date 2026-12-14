@@ -8,6 +8,7 @@ import * as T from 'three'
 import { textured } from './finishes'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { presets } from './catalog'
+import { fixture } from './sharedFixtures'
 import type { Item } from './core'
 const geometries = new Map<string, T.BufferGeometry>(),
   materials = new Map<string, T.Material>()
@@ -183,6 +184,7 @@ export function furniture(
     c = tint || base[3],
     g = new T.Group(),
     root = new T.Group()
+  if (!recipe && !model) recipe = fixture(p)
   function surface(m: Finish) {
     if (typeof m !== 'string') return m
     if (m === wood || m === '#e0b37c') return textured('timber', m)
@@ -308,7 +310,13 @@ export function furniture(
         part,
         part.material === recipe.parts[0].material ? tint : undefined,
       )
-      if (part.shape === 'box') B(w, h, d, m, x, y, z, part.radius)
+      if (part.shape === 'box' && part.material === 'mirror') {
+        const panel = B(w, h, d, m, x, y, z)
+        // Reflection uses the local -Z face. Recipes face +Z.
+        panel.rotation.y = Math.PI
+        panel.userData.mirror = true
+        panel.userData.mirrorFaceZ = -0.5
+      } else if (part.shape === 'box') B(w, h, d, m, x, y, z, part.radius)
       else if (part.shape === 'sphere') S(w / 2, h / 2, d / 2, m, x, y, z)
       else C(w / 2, h, m, x, y, z).scale.z = d / 2
     }

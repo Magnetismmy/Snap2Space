@@ -10,12 +10,7 @@ const files: Record<string, string> = {
 }
 import type { Swing } from './door'
 import { Reflection } from './reflection'
-import {
-  defaults,
-  RoomLights,
-  lampColor,
-  type LightSettings,
-} from './lighting'
+import { defaults, RoomLights, lampColor, type LightSettings } from './lighting'
 import { leatherUV, textured } from './finishes'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -288,7 +283,19 @@ export class Engine {
     for (const key of custom
       ? custom.recipes!.map((r) => r.id)
       : Object.keys(presets)) {
-      const i = { ...item('cabinet'), prefab: key, sizeWHD: catalog[key][2] },
+      const i = {
+          ...item('cabinet'),
+          prefab: key,
+          sizeWHD: catalog[key][2],
+          baseM: [
+            'spotTrack',
+            'extractor',
+            'bambooBlind',
+            'basinUnit',
+          ].includes(key)
+            ? 1
+            : 0,
+        },
         [w, h, d] = i.sizeWHD,
         g = furniture(
           i,
@@ -300,6 +307,7 @@ export class Engine {
       camera.position.set(3, 2.2 + h / 2, 5)
       camera.lookAt(0, h / 2, 0)
       camera.zoom = 1.69 / Math.max(h + 0.31 * d, (w + 0.48 * d) * 0.78)
+      if (key === 'spotTrack') camera.zoom = 1.08
       camera.updateProjectionMatrix()
       r.render(s, camera)
       urls[key] = r.domElement.toDataURL('image/webp', 0.92)
@@ -787,7 +795,7 @@ export class Engine {
     if (!this.shell) return
     const view = this.camera.getWorldDirection(new T.Vector3())
     for (const shell of this.shells) {
-      shell.ceiling.visible = this.mode === 'walk'
+      shell.ceiling.visible = this.mode === 'walk' && !shell.openSky
       for (const { e, wall, cut } of shell.walls) {
         const visible =
           this.mode === 'walk' || e.n[0] * view.x + e.n[1] * view.z < 0.01

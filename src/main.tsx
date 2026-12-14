@@ -29,7 +29,6 @@ import {
   PackagePlus,
   Plus,
   Redo2,
-  Save,
   ScanLine,
   Search,
   Settings2,
@@ -46,6 +45,7 @@ import {
 import { exhibit, exhibits, protectedScene, type Exhibit } from './showcase'
 import { Assembly } from './Assembly'
 import { placed, placement, dock, type Placement } from './layout'
+import { SceneImport } from './SceneImport'
 import { About } from './About'
 import { LightPanel } from './LightPanel'
 import { Engine, type Mode } from './engine'
@@ -76,6 +76,14 @@ import {
 } from './project'
 import { Plan } from './plan'
 import { Panel, applyMat, Field } from './panel'
+import { PanoramaEditor } from './PanoramaEditor'
+import {
+  FolderLink,
+  directoryMode,
+  duplicateRoom,
+  importPhotos,
+} from './folder'
+import { linkedDirectory } from './project'
 import { Warp } from './warp'
 import './style.css'
 
@@ -85,6 +93,7 @@ const demo = () => ({
   scenes: [exhibit('hotel')],
 })
 const titles: Record<string, string> = {
+  importScene: '导入场景',
   gallery: '样板空间',
   about: '关于该项目',
   join: '房间拼接',
@@ -94,6 +103,8 @@ const titles: Record<string, string> = {
   files: '项目与房间',
   export: '导出与分享',
   source: '导入空间素材',
+  panorama: '全景墙角标注',
+  batch: '批量建房 · 一图一间',
   agent: 'Agent 修改提案',
   crop: '四点透视矫正',
   list: '面积与家具清单',
@@ -108,40 +119,42 @@ const modes = [
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 function changed(a: Scene, b: Scene) {
   const all = (s: Scene) => [...s.room.walls, ...s.openings, ...s.items]
-  const ids = (s: Scene) =>
-    new globalThis.Map(all(s).map((o) => [o.id, JSON.stringify(o)]))
-  const before = ids(a),
-    after = ids(b),
-    diff = [...new Set([...before.keys(), ...after.keys()])].filter(
-      (id) => before.get(id) !== after.get(id),
+  const index = (s: Scene) => new globalThis.Map(all(s).map((o) => [o.id, o]))
+  const before = index(a),
+    after = index(b)
+  const names = { ...library(a), ...library(b) }
+  return [...new Set([...before.keys(), ...after.keys()])]
+    .filter(
+      (id) => JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id)),
     )
-  return (
-    diff
-      .slice(0, 8)
-      .map((k) => {
-        const obj = [...all(b), ...all(a)].find((o) => o.id === k)!
-        return (
-          (!before.has(k) ? '新增' : !after.has(k) ? '删除' : '修改') +
-          ('prefab' in obj
-            ? library(b)[obj.prefab]?.[0] ||
-              library(a)[obj.prefab]?.[0] ||
-              obj.prefab
-            : 'kind' in obj
-              ? '门窗'
-              : '墙面') +
-          ' ' +
-          k.slice(-4)
-        )
-      })
-      .join('、') + (diff.length > 8 ? '…' : '')
-  )
+    .map((id) => {
+      const obj = after.get(id) ?? before.get(id)!
+      const action = !before.has(id) ? '新增' : !after.has(id) ? '删除' : '修改'
+      const label =
+        'prefab' in obj
+          ? names[obj.prefab]?.[0] || obj.prefab
+          : 'kind' in obj
+            ? '门窗'
+            : '墙面'
+      return action + label + ' ' + id.slice(-4)
+    })
+    .join('、')
 }
 const supported = !!window.showDirectoryPicker
-function App({ initial }: { initial: Project }) {
+function App({
+  initial,
+  link,
+  restore,
+}: {
+  initial: Project
+  link?: FolderLink
+  restore?: FileSystemDirectoryHandle
+}) {
   const [p, setP] = useState(initial),
     [id, setId] = useState(''),
     [mode, modeTo] = useState<Mode>('orbit'),
     [combined, combine] = useState(false),
+    [level, setLevel] = useState(0),
     [walkingRoom, walkRoom] = useState(0),
     [hq, setHQ] = useState(() => localStorage.getItem('s2s-hq') === '1'),
     [modal, open] = useState(''),
@@ -152,7 +165,18 @@ function App({ initial }: { initial: Project }) {
     [replacing, replace] = useState(false),
     [thumbs, setThumbs] = useState<Record<string, string>>({}),
     [status, setStatus] = useState('保存中'),
-    [root, bind] = useState<FileSystemDirectoryHandle>(),
+    [folder, bind] = useState<FolderLink | undefined>(link),
+    [reconnect, setReconnect] = useState(restore),
+    [separate, setSeparate] = useState(false),
+    [isPano, setPano] = useState(false),
+    [mark, setMark] = useState(0),
+    [incoming, setIncoming] = useState<File[]>([]),
+    [found, showFound] = useState<{ file: File; summary: string }[]>([]),
+    [conflict, setConflict] = useState(false),
+    [pathHint, setPathHint] = useState(
+      link ? localStorage.getItem('s2s-path-' + link.root.name) || '' : '',
+    ),
+    [registered, setRegistered] = useState(false),
     [candidate, preview] = useState<Proposal>(),
     [crop, setCrop] = useState(''),
     [zoom, setZoom] = useState(1),
@@ -165,13 +189,17 @@ function App({ initial }: { initial: Project }) {
     future = useRef<Scene[]>([]),
     timer = useRef<number>(),
     writing = useRef(Promise.resolve())
+  const root = folder?.root
+  const arrival = useRef<string>()
   const base = p.scenes[p.current],
     s = candidate?.scene || base,
     sample = protectedScene(base),
     readonly = sample || combined || !!base.sceneLocked,
+    floorLayout = p.floors?.[level]?.layout ?? p.layout,
     assembled = useMemo(
-      () => (combined && p.layout ? placed(p.scenes, p.layout) : undefined),
-      [combined, p.scenes, p.layout],
+      () =>
+        combined && floorLayout ? placed(p.scenes, floorLayout) : undefined,
+      [combined, p.scenes, floorLayout],
     ),
     presets = useMemo(() => library(s), [s.recipes]),
     assets = useMemo(
@@ -194,7 +222,18 @@ function App({ initial }: { initial: Project }) {
     })
   }
   function saveLayout(layout: Placement[], view: boolean) {
-    setP({ ...p, layout })
+    const floors = p.floors?.map((f, i) =>
+      i === level
+        ? {
+            ...f,
+            layout,
+            landingRoomId: layout.some((t) => t.roomId === f.landingRoomId)
+              ? f.landingRoomId
+              : undefined,
+          }
+        : f,
+    )
+    setP({ ...p, floors, layout: floors?.[0].layout ?? layout })
     combine(view)
     switchMode('orbit')
     requestAnimationFrame(() => engine.current?.home())
@@ -290,6 +329,11 @@ function App({ initial }: { initial: Project }) {
     pick('')
   }
   function reset(q: Project) {
+    const index =
+      q.floors?.findIndex((f) =>
+        f.layout.some((t) => t.roomId === q.scenes[q.current].roomId),
+      ) ?? -1
+    setLevel(index < 0 ? 0 : index)
     combine(false)
     cat('全部')
     search('')
@@ -299,6 +343,11 @@ function App({ initial }: { initial: Project }) {
     preview(undefined)
     switchMode('orbit')
     requestAnimationFrame(() => engine.current?.home())
+  }
+  function beginUpload(batch = false) {
+    setSeparate(batch)
+    setPano(false)
+    open(batch ? 'batch' : 'source')
   }
   function addScene(t: Scene) {
     validate(t)
@@ -358,8 +407,10 @@ function App({ initial }: { initial: Project }) {
     const it =
       duplicate && old
         ? { ...old, id: uid(), locked: false }
-        : { ...item('cabinet'), prefab: key, sizeWHD: library(t)[key][2] }
-    if (['light', 'pendant', 'rings'].includes(key))
+        : recipe || key.startsWith('custom_')
+          ? { ...item('cabinet'), prefab: key, sizeWHD: library(t)[key][2] }
+          : item(key)
+    if (['light', 'pendant', 'rings', 'spotTrack'].includes(key))
       it.baseM = Math.max(0, t.room.heightM - it.sizeWHD[1])
     if (model) it.model = model
     if (replacing && old && !duplicate) {
@@ -432,6 +483,11 @@ function App({ initial }: { initial: Project }) {
       engine.current.readOnly = readonly || !!candidate
       engine.current.assembly = assembled
       engine.current.update(assembled?.[0] || s, id, mode, assets)
+      if (arrival.current) {
+        const target = assembled?.find((t) => t.roomId === arrival.current)
+        arrival.current = undefined
+        if (target && mode === 'walk') engine.current.startAt(target)
+      }
     }
   }, [s, id, mode, assets, assembled, readonly])
   useEffect(() => {
@@ -443,80 +499,321 @@ function App({ initial }: { initial: Project }) {
     () => () => assets.forEach((url) => URL.revokeObjectURL(url)),
     [assets],
   )
+  const latest = useRef({ p, folder, modal, candidate })
+  latest.current = { p, folder, modal, candidate }
   useEffect(() => {
     let stale = false
     setStatus('保存中')
     writing.current = writing.current
       .then(async () => {
         if (stale) return
-        try {
-          await cache(p)
-        } catch (e) {
-          if (!root) throw e
+        if (folder) {
+          try {
+            await folder.write(p)
+          } catch (e) {
+            if (!stale) {
+              setConflict(true)
+              setStatus('同步暂停')
+              tell(errorText(e))
+            }
+            await cache(p)
+            return
+          }
         }
-        if (root) await save(root, p)
-        if (!stale) setStatus(root ? '已同步目录' : '已自动保存')
+        try {
+          await cache(p, root ?? (p === initial ? reconnect : undefined))
+        } catch (e) {
+          if (!folder) throw e
+        }
+        if (!stale) {
+          setConflict(false)
+          setStatus(
+            folder ? '已同步目录' : reconnect ? '等待重连' : '已自动保存',
+          )
+        }
       })
       .catch((e) => {
-        setStatus('保存失败')
-        tell(errorText(e))
+        if (!stale) {
+          setStatus('保存失败')
+          tell(errorText(e))
+        }
       })
     return () => {
       stale = true
     }
-  }, [p, root])
-  async function directory(read = false) {
-    const r = await showDirectoryPicker({ mode: 'readwrite' })
-    if (read) {
-      const q = await readProject(r)
-      bind(r)
-      reset(q)
-    } else {
-      for await (const k of r.keys())
-        if (['project.json', 'rooms', 'assets', 'skills'].includes(k))
-          throw Error('请选择空目录。已有工程请使用打开目录')
-      await save(r, p)
-      bind(r)
-      close()
-      tell('已关联 ' + r.name + '，后续修改自动同步')
+  }, [p, folder, reconnect])
+  useEffect(() => {
+    if (!['127.0.0.1', 'localhost'].includes(location.hostname)) return
+    if (
+      status === '保存中' ||
+      (!folder && !registered && !reconnect) ||
+      (folder && folder.project !== p && !conflict)
+    )
+      return
+    const abort = new AbortController()
+    const active = folder && status === '已同步目录'
+    fetch('/__snap2space/active', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: abort.signal,
+      body: JSON.stringify(
+        active
+          ? {
+              folder: folder.root.name,
+              directory: pathHint.trim(),
+              roomId: base.roomId,
+              variantId: base.variantId,
+              revision: base.revision,
+            }
+          : { folder: null },
+      ),
+    })
+      .then((r) => {
+        if (!abort.signal.aborted) setRegistered(!!active && r.ok)
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setRegistered(false)
+      })
+    return () => abort.abort()
+  }, [folder, base, status, pathHint, conflict, p])
+  useEffect(() => {
+    showFound([])
+    setIncoming([])
+    if (!folder) return
+    let stopped = false,
+      running = false
+    async function poll() {
+      if (!folder || stopped || running || document.hidden) return
+      running = true
+      try {
+        await writing.current
+        if (stopped) return
+        const candidates = await folder.candidates(base)
+        const incomingFiles = await folder.incoming()
+        if (stopped) return
+        setIncoming((old) =>
+          old.length === incomingFiles.length &&
+          old.every(
+            (f, i) =>
+              f.name === incomingFiles[i].name &&
+              f.lastModified === incomingFiles[i].lastModified &&
+              f.size === incomingFiles[i].size,
+          )
+            ? old
+            : incomingFiles,
+        )
+        showFound((old) =>
+          old.length === candidates.length &&
+          old.every(
+            (a, i) =>
+              a.file.name === candidates[i].file.name &&
+              a.file.lastModified === candidates[i].file.lastModified &&
+              a.file.size === candidates[i].file.size,
+          )
+            ? old
+            : candidates,
+        )
+        if (folder.project !== p || stopped) return
+        if (!(await folder.changed())) {
+          if (!stopped)
+            setStatus((old) =>
+              old === '等待读取目录' || old === '有磁盘更新'
+                ? '已同步目录'
+                : old,
+            )
+          return
+        }
+        if (
+          latest.current.candidate ||
+          (latest.current.modal &&
+            !['source', 'agent', 'files', 'importScene'].includes(
+              latest.current.modal,
+            )) ||
+          document.activeElement?.matches('input,textarea,select')
+        ) {
+          setStatus('有磁盘更新')
+          return
+        }
+        if (
+          stopped ||
+          latest.current.p !== p ||
+          latest.current.folder !== folder
+        )
+          return
+        const modalBefore = latest.current.modal
+        const fresh = await FolderLink.connect(folder.root, undefined, false)
+        if (
+          stopped ||
+          latest.current.p !== p ||
+          latest.current.folder !== folder ||
+          latest.current.candidate ||
+          latest.current.modal !== modalBefore ||
+          document.activeElement?.matches('input,textarea,select')
+        )
+          return
+        const keep = latest.current.modal
+        bind(fresh)
+        reset(fresh.project)
+        if (
+          keep === 'files' ||
+          keep === 'agent' ||
+          (keep === 'source' &&
+            !protectedScene(fresh.project.scenes[fresh.project.current]) &&
+            !fresh.project.scenes[fresh.project.current].sceneLocked)
+        )
+          open(keep)
+        tell('已从目录更新工程和素材')
+      } catch {
+        if (!stopped) setStatus('等待读取目录')
+      } finally {
+        running = false
+      }
     }
+    void poll()
+    const timer = window.setInterval(poll, 2800)
+    window.addEventListener('focus', poll)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      window.removeEventListener('focus', poll)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [p, folder])
+  async function directory(handle?: FileSystemDirectoryHandle) {
+    const r = handle ?? (await showDirectoryPicker({ mode: 'readwrite' }))
+    if (
+      handle &&
+      (await r.requestPermission({ mode: 'readwrite' })) !== 'granted'
+    )
+      throw Error('未获得目录权限')
+    await writing.current
+    const mode = await directoryMode(r)
+    if (
+      (conflict || reconnect) &&
+      mode === 'open' &&
+      !confirm('读取磁盘工程会替换当前浏览器草稿。已导出需要保留的内容吗？')
+    )
+      return
+    const next = await FolderLink.connect(r, mode === 'create' ? p : undefined)
+    if (latest.current.p !== p) throw Error('草稿已变化，请重新选择目录')
+    setReconnect(undefined)
+    bind(next)
+    setConflict(false)
+    setPathHint(localStorage.getItem('s2s-path-' + r.name) || '')
+    reset(next.project)
+    tell((mode === 'create' ? '已保存并绑定 ' : '已打开并绑定 ') + r.name)
+  }
+  function showProposal(q: Proposal) {
+    toast('')
+    preview(q)
+    switchMode('orbit')
+  }
+  function readJSON(text: string) {
+    let data
+    try {
+      const raw = text
+        .trim()
+        .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')
+      data = JSON.parse(raw)
+    } catch {
+      throw Error('JSON 格式有误，请检查括号、引号和逗号，去掉说明文字。')
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data))
+      throw Error('需要完整的场景或提案 JSON 对象')
+    if ('baseRevision' in data || 'scene' in data) {
+      if (!data.scene || typeof data.scene !== 'object')
+        throw Error('提案缺少完整的 scene 场景')
+      if (combined) throw Error('请退出整体预览，打开生成提案时的房间和方案')
+      const target = p.scenes.find(
+        (t) =>
+          t.roomId === data.scene.roomId &&
+          t.variantId === data.scene.variantId,
+      )
+      if (!target)
+        throw Error(
+          '找不到提案的原方案，请先打开生成提案时的项目目录或完整 ZIP',
+        )
+      if (target !== base)
+        throw Error(
+          '请先切换到「' +
+            target.name +
+            '」方案 ' +
+            target.variantId +
+            '，再导入这份提案',
+        )
+      if (data.baseRevision !== base.revision)
+        throw Error('提案版本与当前方案不符，请让 Agent 读取最新工程后重新生成')
+      showProposal(checkProposal(data, base))
+      return
+    }
+    if (Array.isArray(data.scenes))
+      throw Error(
+        '这是项目索引。请从项目菜单打开已有项目目录，或导入完整工程 ZIP',
+      )
+    if (Array.isArray(data.parts))
+      throw Error('这是家具配方，请从左侧家具库右上角导入')
+    if (!data.room)
+      throw Error('未找到房间信息，请使用完整 SceneJSON 或 Agent 提案')
+    const scene = validate(data)
+    addScene(scene)
+    tell('已添加房间「' + scene.name + '」')
+  }
+  async function loadFile(f: File) {
+    if (/\.zip$/i.test(f.name)) {
+      const q = await readProject(f)
+      bind(undefined)
+      setReconnect(undefined)
+      setPathHint('')
+      reset(q)
+    } else if (/\.json$/i.test(f.name)) readJSON(await f.text())
+    else throw Error('请选择 JSON 或 ZIP 文件')
   }
   async function importFile() {
     const [f] = await input('.json,.zip')
-    if (!f) return
-    if (f.name.endsWith('.zip')) {
-      const q = await readProject(f)
-      bind(undefined)
-      reset(q)
-    } else addScene(validate(JSON.parse(await f.text())))
+    if (f) await loadFile(f)
   }
   async function upload(files: File[], wall = false) {
-    const t = structuredClone(s),
-      blobs = { ...p.files }
-    for (const f of files) {
-      if (!/^image\/(png|jpeg|webp|avif|bmp|gif)$/i.test(f.type)) continue
-      const file = 'assets/' + uid() + '.' + f.type.split('/')[1]
-      blobs[file] = f
-      t.sources.push({ file, kind: 'photo' })
+    if (!files.length) return
+    const batch = !wall && separate
+    if (!batch && (readonly || candidate))
+      throw Error('当前方案不可编辑，请先复制房间')
+    const images = await Promise.all(
+      (wall ? files.slice(0, 1) : files).map(async (f) =>
+        incoming.includes(f)
+          ? new File([await f.arrayBuffer()], f.name, { type: f.type })
+          : f,
+      ),
+    )
+    if (p !== latest.current.p) throw Error('房间已变化，请重新选择素材')
+    const q = importPhotos(p, images, batch, !wall && isPano)
+    if (batch) {
+      const count = q.scenes.length - p.scenes.length
+      reset(q)
+      beginUpload()
+      tell('已新建 ' + count + ' 间，当前显示第一间。点左上角房间名切换。')
+      return
     }
-    if (t.sources.length === s.sources.length) return
-    if (commit(t, '', blobs) && wall) {
-      setCrop(t.sources.at(-1)!.file)
-      open('crop')
+    const t = q.scenes[q.current]
+    if (commit(t, '', q.files)) {
+      if (wall) {
+        setCrop(t.sources.at(-1)!.file)
+        open('crop')
+      } else if (isPano && t.sources.length === s.sources.length + 1) {
+        setMark(s.sources.length)
+        open('panorama')
+      }
     }
   }
-  async function proposal(local: boolean) {
-    let q: Proposal
-    if (local && root) {
-      await writing.current
-      q = await proposals(root, base)
-    } else {
-      const [f] = await input('.json')
-      if (!f) return
-      q = checkProposal(JSON.parse(await f.text()), base)
+  async function latestProposal() {
+    if (!root) return
+    if (combined) throw Error('请先退出整体预览，打开目标方案')
+    await writing.current
+    if (found.length > 1) {
+      open('agent')
+      return
     }
-    preview(q)
-    switchMode('orbit')
+    showProposal(await proposals(root, base))
   }
   function accept() {
     if (!candidate) return
@@ -555,6 +852,24 @@ function App({ initial }: { initial: Project }) {
         String(s.items.filter((i) => i.prefab === k).length),
       ]),
     ]
+  const agentPrompt =
+    (root
+      ? pathHint
+        ? '工程目录 ' + pathHint + '。'
+        : '工程文件夹 ' +
+          root.name +
+          '。' +
+          (registered
+            ? '在 Snap2Space 源码目录运行 node tools/current-project.mjs 定位。'
+            : '')
+      : '在解压后的工程目录中操作。') +
+    '请读取 skills/snap2space/SKILL.md，针对 rooms/' +
+    base.roomId +
+    '/' +
+    base.variantId +
+    '/scene.json 第 ' +
+    base.revision +
+    ' 版分析素材、全景标注和待处理意见，生成候选提案。'
   const fileName = combined ? 'Snap2Space-整体预览' : s.name + '-' + s.variantId
   function shot() {
     if (mode === 'plan') {
@@ -586,7 +901,12 @@ function App({ initial }: { initial: Project }) {
         </button>
         <button class="project" onClick={() => open('files')}>
           <span>
-            {combined ? '整体预览 · ' + assembled?.length + ' 间' : s.name}
+            {combined
+              ? (p.floors?.[level]?.name ?? '整体预览') +
+                ' · ' +
+                assembled?.length +
+                ' 间'
+              : s.name}
           </span>
           <ChevronDown />
         </button>
@@ -628,10 +948,19 @@ function App({ initial }: { initial: Project }) {
           <Combine />
           <span>拼接</span>
         </button>
-        <span class="saved">
+        <button
+          class="saved"
+          title={root?.name || '项目与房间'}
+          onClick={() => open('files')}
+        >
           <CloudCheck />
           {status}
-        </span>
+        </button>
+        {found.length > 0 && !candidate && !combined && (
+          <button class="newProposals" onClick={() => open('agent')}>
+            提案 {found.length}
+          </button>
+        )}
         <div class="history line">
           <button
             title="撤销"
@@ -650,10 +979,18 @@ function App({ initial }: { initial: Project }) {
         </div>
         <button
           class="source outline"
-          onClick={() => open(readonly ? 'locked' : 'source')}
+          onClick={() => (readonly ? beginUpload(true) : beginUpload())}
         >
           <ImagePlus />
           导入素材
+        </button>
+        <button
+          class="importSceneBtn"
+          title="导入场景 JSON、Agent 提案或工程 ZIP"
+          onClick={() => open('importScene')}
+        >
+          <FileJson />
+          <span>导入场景</span>
         </button>
         <button class="primary" onClick={() => open('export')}>
           <Download />
@@ -741,7 +1078,22 @@ function App({ initial }: { initial: Project }) {
           </div>
         </aside>
       )}
-      <div class="stage">
+      <div
+        class="stage"
+        onDragOver={(e) => {
+          if (e.dataTransfer?.types.includes('Files')) e.preventDefault()
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          if (candidate || modal) return
+          const files = e.dataTransfer?.files
+          if (files?.length !== 1 || !/\.json$/i.test(files[0].name)) {
+            tell('请拖入一个 JSON 文件。工程 ZIP 请用顶部「导入场景」')
+            return
+          }
+          run(() => loadFile(files[0]))
+        }}
+      >
         {mode !== 'plan' && (
           <button
             class={'hq ' + (hq ? 'enabled' : '')}
@@ -809,6 +1161,40 @@ function App({ initial }: { initial: Project }) {
         </div>
         {combined ? (
           <div class="assemblyTools line">
+            {mode === 'walk' &&
+              p.floors?.[level].landingRoomId &&
+              assembled?.[walkingRoom]?.roomId ===
+                p.floors[level].landingRoomId &&
+              [level - 1, level + 1].map((i) => {
+                const next = p.floors?.[i]
+                return (
+                  next?.landingRoomId && (
+                    <button
+                      class="primary"
+                      onClick={() => {
+                        arrival.current = next.landingRoomId
+                        setLevel(i)
+                      }}
+                    >
+                      {i > level ? '上楼' : '下楼'} · {next.name}
+                    </button>
+                  )
+                )
+              })}
+            {p.floors && (
+              <select
+                aria-label="切换楼层"
+                value={level}
+                onChange={(e) => {
+                  setLevel(+e.currentTarget.value)
+                  walkRoom(0)
+                }}
+              >
+                {p.floors.map((f, i) => (
+                  <option value={i}>{f.name}</option>
+                ))}
+              </select>
+            )}
             <button onClick={() => open('join')}>调整拼接</button>
             {mode === 'walk' && (
               <select
@@ -893,16 +1279,23 @@ function App({ initial }: { initial: Project }) {
         {candidate && (
           <div class="review">
             <b>候选预览</b>
-            {doorIssues(s).some((d) => d.blocked) && (
-              <p class="warn">存在开门空间冲突，请在平面图中检查。</p>
-            )}
-            {candidate.summary}
-            <div>
-              家具 {base.items.length} → {s.items.length} · 门窗{' '}
-              {base.openings.length} → {s.openings.length}
+            <div
+              class="reviewBody"
+              role="region"
+              aria-label="提案详情"
+              tabIndex={0}
+            >
+              {doorIssues(s).some((d) => d.blocked) && (
+                <p class="warn">存在开门空间冲突，请在平面图中检查。</p>
+              )}
+              <div class="reviewSummary">{candidate.summary}</div>
+              <div>
+                家具 {base.items.length} → {s.items.length} · 门窗{' '}
+                {base.openings.length} → {s.openings.length}
+              </div>
+              <div>{changed(base, s)}</div>
             </div>
-            <div>{changed(base, s)}</div>
-            <div class="line">
+            <div class="line reviewActions">
               <button
                 onClick={() => {
                   preview(undefined)
@@ -972,10 +1365,23 @@ function App({ initial }: { initial: Project }) {
             </div>
             {modal === 'join' && (
               <Assembly
-                key={p.scenes.length + JSON.stringify(p.layout)}
+                key={
+                  p.scenes.length + ':' + level + JSON.stringify(floorLayout)
+                }
                 project={p}
+                level={level}
+                setLevel={setLevel}
                 save={saveLayout}
                 examples={pairExample}
+              />
+            )}
+            {modal === 'importScene' && (
+              <SceneImport
+                read={readJSON}
+                load={loadFile}
+                folder={combined ? undefined : root?.name}
+                latest={latestProposal}
+                count={found.length}
               />
             )}
             {modal === 'locked' && (
@@ -1015,6 +1421,132 @@ function App({ initial }: { initial: Project }) {
             )}
             {modal === 'files' && (
               <>
+                {p.floors && (
+                  <div class="uploadMode">
+                    {p.floors.map((f, i) => (
+                      <button
+                        class={combined && level === i ? 'selected' : ''}
+                        onClick={() => {
+                          setLevel(i)
+                          walkRoom(0)
+                          combine(true)
+                          switchMode('orbit')
+                        }}
+                      >
+                        {f.name} · {f.layout.length} 间
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {supported && (
+                  <>
+                    <button
+                      class="menu folderAction"
+                      onClick={() => run(() => directory())}
+                    >
+                      <FolderOpen />
+                      {root ? '切换工程目录' : '选择工程目录'}
+                    </button>
+                    <p>
+                      已有工程自动打开，空目录保存当前工程。绑定后自动刷新素材和提案。
+                    </p>
+                    {reconnect && (
+                      <button
+                        class="menu"
+                        onClick={() => run(() => directory(reconnect))}
+                      >
+                        重新连接 {reconnect.name}
+                      </button>
+                    )}
+                    {folder && (
+                      <>
+                        <div class="folderInfo">
+                          <b>
+                            {root?.name} · {status}
+                          </b>
+                          {conflict && (
+                            <>
+                              <p>
+                                本地编辑已保留，自动写入暂停。请先导出
+                                ZIP，再读取磁盘版本。
+                              </p>
+                              <button onClick={() => open('export')}>
+                                导出草稿
+                              </button>
+                              <button
+                                onClick={() => run(() => directory(root))}
+                              >
+                                读取磁盘版本
+                              </button>
+                            </>
+                          )}
+                          <details>
+                            <summary>
+                              Agent 定位
+                              {registered ? ' · 已登记' : '与目录路径'}
+                            </summary>
+                            <p>
+                              常用目录 Snap2Space-Private
+                              下可自动查找。其他位置请粘贴完整工程路径。
+                            </p>
+                            <input
+                              class="text"
+                              aria-label="工程绝对路径"
+                              placeholder="工程绝对路径（可选）"
+                              value={pathHint}
+                              onChange={(e) => {
+                                const value = e.currentTarget.value
+                                  .trim()
+                                  .replace(/^"|"$/g, '')
+                                  .replace(/[\\/]+$/, '')
+                                if (
+                                  value &&
+                                  value.split(/[\\/]/).at(-1) !==
+                                    folder.root.name
+                                ) {
+                                  tell('路径末尾应为 ' + folder.root.name)
+                                  return
+                                }
+                                localStorage.setItem(
+                                  's2s-path-' + folder.root.name,
+                                  value,
+                                )
+                                setPathHint(value)
+                              }}
+                            />
+                          </details>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+                {incoming.length > 0 && (
+                  <button class="menu" onClick={() => beginUpload(readonly)}>
+                    目录图片 · {incoming.length} 张可导入
+                  </button>
+                )}
+                <button class="menu" onClick={() => beginUpload(true)}>
+                  <Images />
+                  批量建房 · 一图一间
+                </button>
+                <button
+                  class="menu"
+                  disabled={!!candidate || combined}
+                  onClick={() => addScene(duplicateRoom(base))}
+                >
+                  <Copy />
+                  复制为独立房间
+                </button>
+                {!readonly && (
+                  <button class="menu" onClick={() => beginUpload()}>
+                    <ImagePlus />
+                    当前房间素材 · {s.sources.length}
+                  </button>
+                )}
+                <button class="menu" onClick={() => open('agent')}>
+                  <ScanLine />
+                  Agent 提案 · {found.length}
+                </button>
                 {p.scenes.map((a, j) => (
                   <button
                     class="menu"
@@ -1022,6 +1554,13 @@ function App({ initial }: { initial: Project }) {
                   >
                     <Home />
                     {a.name} · 方案 {a.variantId}
+                    {p.floors && (
+                      <small>
+                        {p.floors.find((f) =>
+                          f.layout.some((t) => t.roomId === a.roomId),
+                        )?.name ?? '未拼接'}
+                      </small>
+                    )}
                     {j === p.current && <Check />}
                   </button>
                 ))}
@@ -1039,25 +1578,10 @@ function App({ initial }: { initial: Project }) {
                   <Upload />
                   导入 SceneJSON 或工程 ZIP
                 </button>
-                {supported && (
-                  <>
-                    <button
-                      class="menu"
-                      onClick={() => run(() => directory(true))}
-                    >
-                      <FolderOpen />
-                      打开已有项目目录
-                    </button>
-                    <button class="menu" onClick={() => run(() => directory())}>
-                      <Save />
-                      {root ? '另存到新目录' : '保存到本机目录'}
-                    </button>
-                  </>
-                )}
                 <p>
                   {root
-                    ? '正在同步到 ' + root.name
-                    : '当前草稿保存在此浏览器。打开其他工程前，请先导出 ZIP 或同步到目录。'}
+                    ? '绑定中 · ' + root.name
+                    : '浏览器草稿仅存本机，切换工程前请先保存。'}
                 </p>
                 <button class="menu" onClick={() => open('gallery')}>
                   <Box />
@@ -1213,7 +1737,7 @@ function App({ initial }: { initial: Project }) {
                 {supported && (
                   <button class="menu" onClick={() => run(() => directory())}>
                     <FolderOpen />
-                    另存到本机目录
+                    选择工程目录（空目录保存）
                   </button>
                 )}
                 <p>
@@ -1246,14 +1770,106 @@ function App({ initial }: { initial: Project }) {
                 </button>
               </>
             )}
-            {(modal === 'source' || modal === 'photo') && (
+            {modal === 'panorama' && s.sources[mark] && (
+              <PanoramaEditor
+                url={assets.get(s.sources[mark].file)!}
+                initial={s.sources[mark].panorama}
+                cancel={() => open('source')}
+                apply={(panorama) => {
+                  const t = structuredClone(s)
+                  t.sources[mark] = {
+                    ...t.sources[mark],
+                    kind: 'panorama',
+                    panorama,
+                  }
+                  if (commit(t)) open('source')
+                }}
+              />
+            )}
+            {(modal === 'source' || modal === 'photo' || modal === 'batch') && (
               <>
-                <p>
-                  {s.name} · 方案 {s.variantId}　
-                  {modal === 'photo'
-                    ? '选择图片进行透视矫正'
-                    : '素材按当前房间和方案保存'}
-                </p>
+                {modal !== 'photo' && (
+                  <>
+                    <div class="uploadMode">
+                      <button
+                        disabled={readonly}
+                        class={!separate ? 'selected' : ''}
+                        onClick={() => {
+                          setSeparate(false)
+                          open('source')
+                        }}
+                      >
+                        加入当前房间
+                      </button>
+                      <button
+                        class={separate ? 'selected' : ''}
+                        onClick={() => {
+                          setSeparate(true)
+                          open('batch')
+                        }}
+                      >
+                        一图一间
+                      </button>
+                    </div>
+                    <div class="uploadMode">
+                      <button
+                        class={!isPano ? 'selected' : ''}
+                        onClick={() => setPano(false)}
+                      >
+                        普通照片
+                      </button>
+                      <button
+                        class={isPano ? 'selected' : ''}
+                        onClick={() => setPano(true)}
+                      >
+                        全景照片
+                      </button>
+                    </div>
+                    <p>
+                      {separate
+                        ? '每张图片新建一个房间，按文件名命名。原房间不变。'
+                        : '多张图片将用于同一个房间。'}
+                      {isPano ? '全景可在缩略图下标注墙角。' : ''}
+                    </p>
+                    {readonly && (
+                      <p>当前房间只读。要给它添加素材，请先复制为独立房间。</p>
+                    )}
+                  </>
+                )}
+                {modal !== 'batch' && (
+                  <p>
+                    {s.name} · 方案 {s.variantId}　
+                    {modal === 'photo'
+                      ? '选择图片进行透视矫正'
+                      : '素材按当前房间和方案保存'}
+                  </p>
+                )}
+                {modal === 'source' && (
+                  <details class="captureGuide">
+                    <summary>
+                      怎么拍更准？门口拍一张，对角回拍，再补两侧
+                    </summary>
+                    <ol>
+                      <li>
+                        <b>拍全房间。</b>手机横拍，优先用
+                        1×，镜头保持水平。先从门口拍到对面墙，再走到对角回拍入口，尽量拍到墙角和地面交界。
+                      </li>
+                      <li>
+                        <b>让照片能接起来。</b>
+                        再从两侧各拍一张，相邻照片里保留同一扇窗、柜子或墙角。先拍全景，再补局部。
+                      </li>
+                      <li>
+                        <b>补拍转角。</b>
+                        门廊、凹位和隔断从两边斜拍，带上两侧墙边和地面。有镜子时，拍进镜框，避免把倒影当成另一间房。
+                      </li>
+                      <li>
+                        <b>写一个实测尺寸。</b>
+                        在下方要求中注明位置，例如“双窗这面墙长 3.8
+                        米”。只有一张照片时，补充镜头背后的门和墙。
+                      </li>
+                    </ol>
+                  </details>
+                )}
                 <button
                   class="drop"
                   onDragOver={(e) => e.preventDefault()}
@@ -1269,7 +1885,7 @@ function App({ initial }: { initial: Project }) {
                   onClick={() =>
                     run(async () =>
                       upload(
-                        await input('image/*', modal === 'source'),
+                        await input('image/*', modal !== 'photo'),
                         modal === 'photo',
                       ),
                     )
@@ -1278,63 +1894,127 @@ function App({ initial }: { initial: Project }) {
                   <ImagePlus />
                   点击选择或拖入图片
                 </button>
-                <div class="sources">
-                  {s.sources.map((src, i) => (
-                    <div>
-                      <img
-                        src={assets.get(src.file)}
-                        onClick={() => {
-                          if (modal === 'photo') {
-                            setCrop(src.file)
-                            open('crop')
-                          }
-                        }}
-                      />
-                      {modal === 'source' ? (
-                        <div class="line">
-                          <select
-                            value={src.kind}
-                            onChange={(e) => {
-                              const t = structuredClone(s)
-                              t.sources[i].kind = e.currentTarget.value
-                              commit(t)
-                            }}
-                          >
-                            {['photo', 'plan', 'sketch', 'reference'].map(
-                              (k, j) => (
+                {root && modal !== 'photo' && (
+                  <details class="captureGuide">
+                    <summary>目录图片 · {incoming.length} 张可选</summary>
+                    <p>
+                      把图片放入 {root.name}
+                      /inbox，列表自动刷新。点文件名按上方模式导入。原文件留在目录中。
+                    </p>
+                    {incoming.length > 1 && (
+                      <button
+                        class="menu"
+                        onClick={() => run(() => upload(incoming))}
+                      >
+                        全部导入 · {incoming.length} 张
+                      </button>
+                    )}
+                    {incoming.map((f) => (
+                      <button
+                        class="menu"
+                        onClick={() => run(() => upload([f]))}
+                      >
+                        {f.name}
+                      </button>
+                    ))}
+                  </details>
+                )}
+                {modal !== 'batch' && (
+                  <div class="sources">
+                    {s.sources.map((src, i) => (
+                      <div>
+                        <img
+                          alt={'素材 ' + (i + 1)}
+                          src={assets.get(src.file)}
+                          onClick={() => {
+                            if (modal === 'source' && src.kind === 'panorama') {
+                              setMark(i)
+                              open('panorama')
+                            }
+                            if (modal === 'photo') {
+                              setCrop(src.file)
+                              open('crop')
+                            }
+                          }}
+                        />
+                        {modal === 'source' ? (
+                          <div class="line">
+                            <select
+                              value={src.kind}
+                              onChange={(e) => {
+                                const t = structuredClone(s)
+                                if (
+                                  t.sources[i].panorama &&
+                                  !confirm('切换类型会移除墙角标注，继续吗？')
+                                ) {
+                                  e.currentTarget.value = src.kind
+                                  return
+                                }
+                                delete t.sources[i].panorama
+                                t.sources[i].kind = e.currentTarget.value
+                                commit(t)
+                              }}
+                            >
+                              {[
+                                'photo',
+                                'panorama',
+                                'plan',
+                                'sketch',
+                                'reference',
+                              ].map((k, j) => (
                                 <option value={k}>
-                                  {['实拍', '户型图', '草图', '参考图'][j]}
+                                  {
+                                    [
+                                      '实拍',
+                                      '全景照片',
+                                      '户型图',
+                                      '草图',
+                                      '参考图',
+                                    ][j]
+                                  }
                                 </option>
-                              ),
-                            )}
-                          </select>
+                              ))}
+                            </select>
+                            <button
+                              onClick={() => {
+                                const t = structuredClone(s)
+                                t.sources.splice(i, 1)
+                                commit(t)
+                              }}
+                            >
+                              <X />
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             onClick={() => {
-                              const t = structuredClone(s)
-                              t.sources.splice(i, 1)
-                              commit(t)
+                              setCrop(src.file)
+                              open('crop')
                             }}
                           >
-                            <X />
+                            选择此图
                           </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            setCrop(src.file)
-                            open('crop')
-                          }}
-                        >
-                          选择此图
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                        )}
+                        {modal === 'source' && src.kind === 'panorama' && (
+                          <button
+                            class="markCorners"
+                            disabled={!assets.has(src.file)}
+                            onClick={() => {
+                              setMark(i)
+                              open('panorama')
+                            }}
+                          >
+                            标注墙角 · {src.panorama?.corners.length ?? 0}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {modal === 'source' && (
                   <>
                     <textarea
-                      placeholder="可选要求，例如保留窗边的休息区…"
+                      placeholder="补充实测尺寸、入口位置或布置要求，例如双窗这面墙长 3.8 米…"
                       value={s.brief}
                       onChange={(e) =>
                         commit({ ...s, brief: e.currentTarget.value })
@@ -1350,11 +2030,15 @@ function App({ initial }: { initial: Project }) {
                         onClick={() => run(() => directory())}
                       >
                         <FolderOpen />
-                        关联空目录并保存
+                        选择工程目录
                       </button>
                     )}
                     <button class="primary" onClick={() => open('agent')}>
                       查看 Agent 协作步骤
+                    </button>
+                    <button class="menu" onClick={() => open('importScene')}>
+                      <FileJson />
+                      已有 JSON？导入场景
                     </button>
                   </>
                 )}
@@ -1381,29 +2065,59 @@ function App({ initial }: { initial: Project }) {
             )}
             {modal === 'agent' && (
               <>
-                <p>1. 保存到本机目录，或导出 ZIP 并解压。</p>
-                <p>2. 在外部 Agent 中选中该工程目录，发送下方指令。</p>
-                <pre>
-                  请读取
-                  skills/snap2space/SKILL.md，基于当前方案分析房间素材和待处理意见，生成候选提案。
-                </pre>
-                <p>3. 回到网页读取提案并预览。当前修订号为 {base.revision}。</p>
-                {root ? (
-                  <button
-                    class="menu"
-                    onClick={() => run(() => proposal(true))}
-                  >
-                    <ScanLine />从 {root.name} 读取提案
-                  </button>
-                ) : (
-                  supported && (
-                    <button class="menu" onClick={() => run(() => directory())}>
-                      <FolderOpen />
-                      关联空目录并保存
-                    </button>
-                  )
+                {found.length > 0 && (
+                  <div class="proposalList">
+                    <b>可预览的提案 · {found.length}</b>
+                    {found.map(({ file, summary }) => (
+                      <button
+                        class="menu"
+                        onClick={() =>
+                          run(async () => readJSON(await file.text()))
+                        }
+                      >
+                        {summary}
+                        <ChevronRight />
+                      </button>
+                    ))}
+                  </div>
                 )}
-                <button class="menu" onClick={() => run(() => proposal(false))}>
+                <p>
+                  {root
+                    ? '已绑定 ' + root.name + '，新提案会自动列出，点击预览。'
+                    : '选择工程目录，或导出 ZIP 并解压。'}
+                </p>
+                <p>
+                  复制给 Agent · {base.name} · {base.variantId} · 第{' '}
+                  {base.revision} 版
+                </p>
+                <pre>{agentPrompt}</pre>
+                <button
+                  class="menu"
+                  onClick={() =>
+                    run(async () => {
+                      await navigator.clipboard.writeText(agentPrompt)
+                      tell('已复制当前方案指令')
+                    })
+                  }
+                >
+                  <Copy />
+                  复制指令
+                </button>
+                {!root && supported && (
+                  <button class="menu" onClick={() => run(() => directory())}>
+                    <FolderOpen />
+                    选择工程目录
+                  </button>
+                )}
+                <button
+                  class="menu"
+                  onClick={() =>
+                    run(async () => {
+                      const [file] = await input('.json')
+                      if (file) readJSON(await file.text())
+                    })
+                  }
+                >
                   <Upload />
                   手动导入提案 JSON
                 </button>
@@ -1415,8 +2129,27 @@ function App({ initial }: { initial: Project }) {
     </main>
   )
 }
-cache()
-  .catch(() => undefined)
-  .then((p) =>
-    render(<App initial={p || demo()} />, document.getElementById('app')!),
+async function start() {
+  const [p, root] = await Promise.all([
+    cache().catch(() => undefined),
+    linkedDirectory().catch(() => undefined),
+  ])
+  let link: FolderLink | undefined
+  if (root) {
+    try {
+      if ((await root.queryPermission({ mode: 'readwrite' })) === 'granted')
+        link = await FolderLink.connect(root)
+    } catch {
+      /* keep local draft and offer reconnect */
+    }
+  }
+  render(
+    <App
+      initial={link?.project || p || demo()}
+      link={link}
+      restore={link ? undefined : root}
+    />,
+    document.getElementById('app')!,
   )
+}
+void start()

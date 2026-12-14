@@ -44,6 +44,13 @@ export type Opening = {
   locked?: boolean
 }
 export type Mat = { id: string; preset: string; color: string; photo?: string }
+export type Panorama = {
+  rectangular: boolean
+  // Normalized upright photo coordinates. Missing endpoints mean unknown.
+  corners: { x: number; top?: number; bottom?: number }[]
+  cameraHeightM?: number
+}
+export type Source = { file: string; kind: string; panorama?: Panorama }
 export type Scene = {
   recipes?: Recipe[]
   lighting?: import('./lighting.ts').LightSettings
@@ -54,12 +61,13 @@ export type Scene = {
   revision: number
   name: string
   brief: string
-  sources: { file: string; kind: string }[]
+  sources: Source[]
   room: {
     heightM: number
     thicknessM: number
     floor: string
     ceiling: string
+    openSky?: boolean
     walls: Wall[]
   }
   openings: Opening[]
@@ -246,7 +254,13 @@ export function place(s: Scene, i: Item) {
     e = edges(s),
     { cx, cz, w, d } = stats(s)
   const original = { ...i },
-    ceiling = ['light', 'pendant', 'rings'].includes(i.prefab)
+    ceiling = ['light', 'pendant', 'rings', 'spotTrack'].includes(i.prefab)
+  const mounted = [
+    'sinkUnit',
+    'basinUnit',
+    'bambooBlind',
+    'extractor',
+  ].includes(i.prefab)
   const obstacles = s.items.map((j) => ({
     j,
     r: Math.hypot(j.sizeWHD[0], j.sizeWHD[2]) / 2,
@@ -263,6 +277,50 @@ export function place(s: Scene, i: Item) {
       : Math.min(original.baseM, round(s.room.heightM - i.sizeWHD[1]))
     const [x, , z] = i.sizeWHD,
       radius = Math.hypot(x, z) / 2
+    if (mounted) {
+      // Keep wall fittings against the interior face, even in concave rooms.
+      const blind = i.prefab === 'bambooBlind'
+      const order = blind
+        ? [...e].sort(
+            (a, b) =>
+              Number(b.holes.some((h) => h.kind === 'window')) -
+              Number(a.holes.some((h) => h.kind === 'window')),
+          )
+        : e
+      for (const wall of order) {
+        const free = wall.len - x - 0.01
+        if (free < 0) continue
+        i.yawDeg = round((Math.atan2(wall.n[0], wall.n[1]) * 180) / Math.PI)
+        const atWindow = blind
+          ? wall.holes.filter((h) => h.kind === 'window').map((h) => h.centerM)
+          : []
+        for (const offset of [
+          ...atWindow,
+          ...[0.5, 0, 1, 0.25, 0.75, 0.125, 0.875, 0.375, 0.625].map(
+            (k) => x / 2 + 0.005 + free * k,
+          ),
+        ]) {
+          if (
+            wall.holes.some(
+              (h) =>
+                Math.abs(h.centerM - offset) < (x + h.widthM) / 2 &&
+                (!blind || h.kind === 'door') &&
+                h.sillM < i.baseM + i.sizeWHD[1] &&
+                h.sillM + h.heightM > i.baseM,
+            )
+          )
+            continue
+          i.positionXZ = add(add(wall.a, wall.u, offset), wall.n, z / 2 + 0.003)
+          if (
+            fits(i, e) &&
+            !s.items.some((j) => overlap(i, j)) &&
+            !doors.some((d) => blocks(d, i))
+          )
+            return true
+        }
+      }
+      return false
+    }
     for (const turn of x === z ? [0] : [0, 90]) {
       i.yawDeg = original.yawDeg + turn
       if (i.yawDeg > 180) i.yawDeg -= 360
@@ -371,6 +429,14 @@ export function validate(s: Scene) {
         ' ' +
         check.errors?.[0].message,
     )
+  for (const src of s.sources) {
+    if (!src.panorama) continue
+    if (src.kind !== 'panorama') throw Error('仅全景照片可保存墙角标注')
+    for (const { top, bottom } of src.panorama.corners) {
+      if (top !== undefined && bottom !== undefined && top >= bottom)
+        throw Error('墙角上端必须高于下端')
+    }
+  }
   const recipes = new Set<string>()
   for (const r of s.recipes || []) {
     measure(r)

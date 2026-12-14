@@ -16,16 +16,21 @@ import type { Project } from './project'
 
 export function Assembly({
   project,
+  level,
+  setLevel,
   save,
   examples,
 }: {
   project: Project
+  level: number
+  setLevel: (n: number) => void
   save: (items: Placement[], preview: boolean) => void
   examples: () => void
 }) {
+  const original = project.floors?.[level]?.layout ?? project.layout
   const [layout, set] = useState<Placement[]>(() =>
-    project.layout?.length
-      ? structuredClone(project.layout)
+    original?.length
+      ? structuredClone(original)
       : [placement(project.scenes[project.current])],
   )
   const [selected, select] = useState(0),
@@ -43,9 +48,17 @@ export function Assembly({
     paths = bridges(rooms),
     problem = conflict(rooms)
   const [candidate, setCandidate] = useState('')
+  const elsewhere = new Set(
+    project.floors?.flatMap((f, i) =>
+      i === level ? [] : f.layout.map((t) => t.roomId),
+    ),
+  )
   const remaining = project.scenes
     .map((s, j) => ({ s, j }))
-    .filter(({ s }) => !layout.some((p) => p.roomId === s.roomId))
+    .filter(
+      ({ s }) =>
+        !elsewhere.has(s.roomId) && !layout.some((p) => p.roomId === s.roomId),
+    )
   const next = remaining.find((r) => String(r.j) === candidate) || remaining[0]
   const chosen = rooms[selected]
   const base = project.scenes.find((s) => matches(layout[selected], s))!
@@ -87,6 +100,34 @@ export function Assembly({
   if (!drag.current) fixed.current = vb
   return (
     <>
+      {project.floors && (
+        <>
+          <div class="uploadMode">
+            {project.floors.map((f, i) => (
+              <button
+                class={i === level ? 'selected' : ''}
+                onClick={() => {
+                  if (
+                    i !== level &&
+                    (JSON.stringify(original) === JSON.stringify(layout) ||
+                      confirm('放弃本层未保存的拼接调整并切换楼层？'))
+                  )
+                    setLevel(i)
+                }}
+              >
+                {f.name} · {f.layout.length} 间
+              </button>
+            ))}
+          </div>
+          <p>{project.floors[level].description}</p>
+          {remaining.length > 0 && (
+            <small>
+              未拼接 · {remaining.map((r) => r.s.name.slice(0, 2)).join('、')}
+              　只在确认位置后加入。
+            </small>
+          )}
+        </>
+      )}
       <div class="joinTop line">
         <select
           aria-label="待拼接房间"
@@ -103,7 +144,7 @@ export function Assembly({
           <Plus />
           加入房间
         </button>
-        {rooms.length === 1 && (
+        {rooms.length === 1 && !project.floors && (
           <button onClick={examples}>载入大堂＋艺廊</button>
         )}
       </div>
@@ -192,11 +233,26 @@ export function Assembly({
               <text
                 x={f.cx}
                 y={f.cz}
-                font-size={Math.min(0.56, f.w / 8)}
+                font-size={Math.min(0.65, f.w / 5.5)}
                 text-anchor="middle"
                 fill="#493b31"
               >
-                {s.name.slice(0, 9)} · {s.variantId}
+                {project.floors ? (
+                  <>
+                    <tspan x={f.cx} dy="-.15em" font-weight="bold">
+                      {s.name.split(' ')[0].slice(0, 6)}
+                    </tspan>
+                    <tspan
+                      x={f.cx}
+                      dy="1.35em"
+                      font-size={Math.min(0.48, f.w / 8)}
+                    >
+                      {s.name.replace(/^\S+\s+/, '').slice(0, 7)}
+                    </tspan>
+                  </>
+                ) : (
+                  s.name.slice(0, 9) + ' · ' + s.variantId
+                )}
               </text>
             </g>
           )
@@ -306,7 +362,7 @@ export function Assembly({
         </button>
         <button
           class="primary"
-          disabled={!!problem || rooms.length < 2}
+          disabled={!!problem || (!project.floors && rooms.length < 2)}
           onClick={() => save(layout, true)}
         >
           <Box />

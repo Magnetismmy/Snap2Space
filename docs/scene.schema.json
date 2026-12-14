@@ -74,6 +74,7 @@
           "minLength": 1,
           "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
         },
+        "openSky": { "type": "boolean" },
         "ceiling": {
           "type": "string",
           "minLength": 1,
@@ -220,7 +221,8 @@
                     "brass",
                     "paint",
                     "stone",
-                    "ceramic"
+                    "ceramic",
+                    "mirror"
                   ]
                 },
                 "color": {
@@ -570,9 +572,55 @@
           "minLength": 1,
           "pattern": "^assets/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
         },
+        "panorama": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rectangular",
+            "corners"
+          ],
+          "properties": {
+            "rectangular": {
+              "type": "boolean"
+            },
+            "cameraHeightM": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 30
+            },
+            "corners": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -0.08,
+                    "maximum": 1.08
+                  },
+                  "top": {
+                    "type": "number",
+                    "minimum": -0.08,
+                    "maximum": 1.08
+                  },
+                  "bottom": {
+                    "type": "number",
+                    "minimum": -0.08,
+                    "maximum": 1.08
+                  }
+                }
+              }
+            }
+          }
+        },
         "kind": {
           "enum": [
             "photo",
+            "panorama",
             "plan",
             "sketch",
             "reference"

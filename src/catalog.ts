@@ -36,6 +36,13 @@ export const presets: Record<string, [string, string, Size, string]> = {
   table: ['餐桌', '家居', [1.6, 0.76, 0.88], '#ac7942'],
   chair: ['餐椅', '家居', [0.49, 0.85, 0.53], '#926246'],
   office: ['办公桌', '家居', [1.45, 0.76, 0.73], '#c4a177'],
+  guestChair: ['弓形访客椅', '商用', [0.52, 0.92, 0.51], '#262c31'],
+  sinkUnit: ['水槽地柜', '家居', [1.8, 1.17, 0.62], '#c6a17c'],
+  basinUnit: ['悬空双抽洗手台', '家居', [1.2, 0.794, 0.56], '#b87b53'],
+  frostScreen: ['三联磨砂隔断', '商用', [2.4, 2.55, 0.069], '#afbfbd'],
+  bambooBlind: ['竹编卷帘', '装饰', [1.6, 0.498, 0.08], '#875b37'],
+  spotTrack: ['三头轨道射灯', '装饰', [0.083, 0.2, 2.4], '#242a2d'],
+  extractor: ['百叶排风扇', '家居', [0.4, 0.4, 0.0765], '#d8d4c9'],
 }
 export function library(s: Scene) {
   if (!s.recipes?.length) return presets
@@ -72,12 +79,17 @@ export const matNames = [
   '壁纸',
   '格栅',
 ]
+const mountingHeights: Record<string, number> = {
+  basinUnit: 0.36,
+  bambooBlind: 1.88,
+  extractor: 2.05,
+}
 export function item(
   prefab: string,
   x = 0,
   z = 0,
   yawDeg = 0,
-  baseM = 0,
+  baseM = mountingHeights[prefab] ?? 0,
 ): Item {
   return {
     id: uid(),

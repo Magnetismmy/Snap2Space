@@ -60,3 +60,70 @@ test('demo, file paths and IDs', () => {
   s.items.push(s.items[0])
   assert.throws(() => validate(s))
 })
+
+test('placement rotates before scaling and respects tall and ceiling items', () => {
+  const s = room('small')
+  for (const w of s.room.walls) w.startXZ[0] /= 8
+  const table = item('table')
+  assert(place(s, table))
+  assert.equal(table.yawDeg, 90)
+  assert.deepEqual(table.sizeWHD, item('table').sizeWHD)
+  const lamp = item('light')
+  lamp.sizeWHD = [2, 1, 2]
+  assert(place(s, lamp))
+  assert.deepEqual(lamp.sizeWHD, [1, 0.5, 1])
+  assert.equal(lamp.baseM, 2.65)
+  const tall = item('shelf')
+  tall.sizeWHD = [1, 6, 1]
+  assert(place(s, tall))
+  assert(tall.sizeWHD[1] <= s.room.heightM && tall.sizeWHD[1] > 3.1)
+})
+test('crowded room scales new furniture without mutating other items or presets', () => {
+  const s = room('crowded')
+  const blocker = item('cabinet', 3.75, 3)
+  blocker.sizeWHD = [7.5, 2, 6]
+  s.items.push(blocker)
+  const before = JSON.stringify(s)
+  const table = item('table')
+  assert(place(s, table))
+  assert.equal(JSON.stringify(s), before)
+  assert(table.sizeWHD[0] > 0.88 && table.sizeWHD[0] < 0.93)
+  assert(table.sizeWHD[2] <= 0.501 && table.positionXZ[0] >= 7.74)
+  assert.deepEqual(item('table').sizeWHD, [1.6, 0.76, 0.88])
+  s.items.push(table)
+  s.sceneLocked = true
+  validate(JSON.parse(JSON.stringify(s)))
+})
+
+test('panoramas keep off-frame corners, optional endpoints and user evidence', async () => {
+  const { checkProposal } = await import('../src/proposal.ts')
+  const s = room('panorama')
+  s.sources.push({
+    kind: 'panorama',
+    file: 'assets/wide.jpeg',
+    panorama: {
+      rectangular: false,
+      corners: [
+        { x: -0.08 },
+        { x: 0.12, top: -0.05, bottom: 1.08 },
+        { x: 0.4 },
+        { x: 0.5 },
+        { x: 1.08 },
+      ],
+    },
+  })
+  validate(s)
+  const proposal = {
+    scene: structuredClone(s),
+    baseRevision: s.revision,
+    summary: 'test',
+    addressedNoteIds: [],
+  }
+  checkProposal(proposal, s)
+  proposal.scene.sources[0].panorama.corners.pop()
+  assert.throws(() => checkProposal(proposal, s), /全景/)
+  s.sources[0].panorama.corners[0].x = -0.09
+  assert.throws(() => validate(s))
+  s.sources[0].panorama.corners[0] = { x: 0.05, top: 0.9, bottom: 0.1 }
+  assert.throws(() => validate(s), /墙角/)
+})

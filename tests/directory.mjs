@@ -14,6 +14,24 @@ try {
       current: 0,
       files: { [f]: new Blob(['image']) },
     })
+    const skill = await (
+      await root.getDirectoryHandle('skills')
+    ).getDirectoryHandle('snap2space')
+    for (const [dir, key] of [
+      ['scripts', 'recipe.mjs'],
+      ['scripts', 'pano_views.py'],
+      ['scripts', 'validate.mjs'],
+      ['scripts', 'doors.mjs'],
+      ['scripts', 'furniture.mjs'],
+      ['references', 'bench.json'],
+      ['references', 'catalog.json'],
+      ['references', 'scene.schema.json'],
+    ]) {
+      const f = await (
+        await (await skill.getDirectoryHandle(dir)).getFileHandle(key)
+      ).getFile()
+      if (!f.size) throw Error('Missing ' + key)
+    }
     const p = await readProject(root)
     const dir = await (
       await (

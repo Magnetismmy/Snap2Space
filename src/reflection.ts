@@ -28,7 +28,8 @@ export class Reflection {
     const panels = mirrors
       .map((mesh) => {
         const n = new T.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld)
-        const pos = new T.Vector3(0, 0, 0.035).applyMatrix4(mesh.matrixWorld)
+        const pos = new T.Vector3(0, 0, mesh.userData.mirrorFaceZ ?? 0.035)
+          .applyMatrix4(mesh.matrixWorld)
         return { mesh, n, pos, distance: pos.distanceTo(view.position) }
       })
       .filter(
