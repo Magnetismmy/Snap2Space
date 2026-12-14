@@ -2,6 +2,8 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { posix } from 'node:path'
+import { unzipSync, strFromU8 } from 'fflate'
 const server = await createServer({
   server: { port: 5317, host: '127.0.0.1', open: false },
 })
@@ -119,14 +121,46 @@ try {
   assert.ok(
     corners[2].x > 0.39 && corners[2].top < 0 && corners[2].bottom < 0.9,
   )
-  const roundtrip = await p.evaluate(async () => {
+  const base = 'skills/snap2space/'
+  const guides = [
+    base + 'SKILL.md',
+    ...fs
+      .readdirSync(base + 'references')
+      .filter((name) => name.endsWith('.md'))
+      .map((name) => base + 'references/' + name),
+  ]
+  const roundtrip = await p.evaluate(async (paths) => {
     const { cache, packed, readProject } = await import('/src/project.ts')
-    const q = await readProject(
-      new File([await packed(await cache())], 'test.zip'),
-    )
-    return q.scenes[q.current]
-  })
-  assert.deepEqual(roundtrip, c)
+    const zip = new File([await packed(await cache())], 'test.zip')
+    const q = await readProject(zip)
+    const root = await window.showDirectoryPicker()
+    const docs = {}
+    for (const path of paths) {
+      const parts = path.split('/')
+      const name = parts.pop()
+      let dir = root
+      for (const part of parts) dir = await dir.getDirectoryHandle(part)
+      docs[path] = await (
+        await (await dir.getFileHandle(name)).getFile()
+      ).text()
+    }
+    return {
+      scene: q.scenes[q.current],
+      docs,
+      zip: Array.from(new Uint8Array(await zip.arrayBuffer())),
+    }
+  }, guides)
+  assert.deepEqual(roundtrip.scene, c)
+  const files = unzipSync(Uint8Array.from(roundtrip.zip))
+  for (const path of guides) {
+    const expected = fs.readFileSync(path, 'utf8')
+    assert.equal(roundtrip.docs[path], expected, 'Directory ' + path)
+    assert.equal(strFromU8(files[path]), expected, 'ZIP ' + path)
+    for (const [, link] of expected.matchAll(/\]\(([^)]+)\)/g)) {
+      const target = posix.join(posix.dirname(path), link)
+      assert.ok(files[target]?.length, path + ' → ' + target)
+    }
+  }
   await p.reload()
   await p.locator('.saved').filter({ hasText: '已同步目录' }).waitFor()
   await p.evaluate(async () => {
