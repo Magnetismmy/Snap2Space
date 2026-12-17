@@ -77,11 +77,13 @@ import {
 import { Plan } from './plan'
 import { Panel, applyMat, Field } from './panel'
 import { PanoramaEditor } from './PanoramaEditor'
+import { PhotoReview, type PendingPhoto } from './PhotoReview'
 import {
   FolderLink,
   directoryMode,
   duplicateRoom,
   importPhotos,
+  supportedPhoto,
 } from './folder'
 import { linkedDirectory } from './project'
 import { Warp } from './warp'
@@ -101,10 +103,12 @@ const titles: Record<string, string> = {
   room: '房间设置',
   new: '新建空间',
   files: '项目与房间',
+  emptyFolder: '空目录 · 选择工程内容',
   export: '导出与分享',
   source: '导入空间素材',
   panorama: '全景墙角标注',
   batch: '批量建房 · 一图一间',
+  reviewPhotos: '导入前检查',
   agent: 'Agent 修改提案',
   crop: '四点透视矫正',
   list: '面积与家具清单',
@@ -166,9 +170,12 @@ function App({
     [thumbs, setThumbs] = useState<Record<string, string>>({}),
     [status, setStatus] = useState('保存中'),
     [folder, bind] = useState<FolderLink | undefined>(link),
+    [emptyFolder, setEmptyFolder] = useState<FileSystemDirectoryHandle>(),
+    [creating, setCreating] = useState(false),
     [reconnect, setReconnect] = useState(restore),
     [separate, setSeparate] = useState(false),
     [isPano, setPano] = useState(false),
+    [pendingPhotos, setPendingPhotos] = useState<File[]>([]),
     [mark, setMark] = useState(0),
     [incoming, setIncoming] = useState<File[]>([]),
     [found, showFound] = useState<{ file: File; summary: string }[]>([]),
@@ -264,6 +271,9 @@ function App({
     else addScene(exhibit(key))
   }
   function close() {
+    if (creating) return
+    setPendingPhotos([])
+    setEmptyFolder(undefined)
     open('')
     mobileTo('')
   }
@@ -410,7 +420,7 @@ function App({
         : recipe || key.startsWith('custom_')
           ? { ...item('cabinet'), prefab: key, sizeWHD: library(t)[key][2] }
           : item(key)
-    if (['light', 'pendant', 'rings', 'spotTrack'].includes(key))
+    if (['light', 'pendant', 'rings', 'spotTrack', 'ceilingDisc'].includes(key))
       it.baseM = Math.max(0, t.room.heightM - it.sizeWHD[1])
     if (model) it.model = model
     if (replacing && old && !duplicate) {
@@ -689,20 +699,59 @@ function App({
       throw Error('未获得目录权限')
     await writing.current
     const mode = await directoryMode(r)
+    if (mode === 'create') {
+      if (handle) throw Error('原目录中未找到工程，请重新选择目录')
+      setEmptyFolder(r)
+      open('emptyFolder')
+      return
+    }
     if (
       (conflict || reconnect) &&
-      mode === 'open' &&
       !confirm('读取磁盘工程会替换当前浏览器草稿。已导出需要保留的内容吗？')
     )
       return
-    const next = await FolderLink.connect(r, mode === 'create' ? p : undefined)
+    await switchDirectory(r)
+  }
+  async function createProject(blank: boolean) {
+    if (!emptyFolder || creating) return
+    if (
+      blank &&
+      (!folder ||
+        conflict ||
+        folder.project !== p ||
+        status !== '已同步目录') &&
+      !confirm(
+        '新建会替换当前浏览器草稿。需要保留的内容请先另存或导出 ZIP。继续新建吗？',
+      )
+    )
+      return
+    setCreating(true)
+    try {
+      await switchDirectory(
+        emptyFolder,
+        blank ? { scenes: [room('新空间')], current: 0, files: {} } : p,
+      )
+    } finally {
+      setCreating(false)
+    }
+  }
+  async function switchDirectory(r: FileSystemDirectoryHandle, seed?: Project) {
+    await writing.current
+    if (latest.current.p !== p) throw Error('草稿已变化，请重新选择目录')
+    const next = await FolderLink.connect(r, seed)
     if (latest.current.p !== p) throw Error('草稿已变化，请重新选择目录')
     setReconnect(undefined)
     bind(next)
     setConflict(false)
     setPathHint(localStorage.getItem('s2s-path-' + r.name) || '')
     reset(next.project)
-    tell((mode === 'create' ? '已保存并绑定 ' : '已打开并绑定 ') + r.name)
+    tell(
+      (!seed
+        ? '已打开并绑定 '
+        : seed === p
+          ? '已另存并绑定 '
+          : '已新建并绑定 ') + r.name,
+    )
   }
   function showProposal(q: Proposal) {
     toast('')
@@ -786,14 +835,16 @@ function App({
       ),
     )
     if (p !== latest.current.p) throw Error('房间已变化，请重新选择素材')
-    const q = importPhotos(p, images, batch, !wall && isPano)
-    if (batch) {
-      const count = q.scenes.length - p.scenes.length
-      reset(q)
-      beginUpload()
-      tell('已新建 ' + count + ' 间，当前显示第一间。点左上角房间名切换。')
+    if (batch || (!wall && isPano && images.length > 1)) {
+      const valid = images.filter(supportedPhoto)
+      if (!valid.length) throw Error('请选择支持的图片文件')
+      if (valid.length !== images.length)
+        tell('已跳过不支持的文件 ' + (images.length - valid.length) + ' 个')
+      setPendingPhotos(valid)
+      open('reviewPhotos')
       return
     }
+    const q = importPhotos(p, images, false, !wall && isPano)
     const t = q.scenes[q.current]
     if (commit(t, '', q.files)) {
       if (wall) {
@@ -804,6 +855,23 @@ function App({
         open('panorama')
       }
     }
+  }
+  function finishPhotos(photos: PendingPhoto[]) {
+    const q = importPhotos(
+      p,
+      photos.map((x) => x.file),
+      separate,
+      isPano,
+      photos.map((x) => x.panorama),
+    )
+    if (separate) {
+      reset(q)
+      tell(
+        '已新建 ' + photos.length + ' 间，当前显示第一间。点左上角房间名切换。',
+      )
+    } else if (!commit(q.scenes[q.current], '', q.files)) return
+    setPendingPhotos([])
+    beginUpload()
   }
   async function latestProposal() {
     if (!root) return
@@ -1354,7 +1422,11 @@ function App({
             if (e.target === e.currentTarget) close()
           }}
         >
-          <div class={'modal ' + modal}>
+          <div
+            class={
+              'modal ' + modal + (modal === 'reviewPhotos' ? ' panorama' : '')
+            }
+          >
             <div class="row">
               <h2>
                 {modal === 'locked' && !sample ? '场景已锁定' : titles[modal]}
@@ -1419,6 +1491,35 @@ function App({
                 </div>
               </>
             )}
+            {modal === 'emptyFolder' && emptyFolder && (
+              <>
+                <p>
+                  「{emptyFolder.name}
+                  」是空目录。确认后，后续编辑将自动保存到这里。
+                </p>
+                <button
+                  class="menu"
+                  disabled={creating}
+                  onClick={() => run(() => createProject(true))}
+                >
+                  <Plus />
+                  新建空白工程
+                </button>
+                <p>从一个空房间开始，不带入当前工程的房间、素材和布局。</p>
+                <button
+                  class="menu"
+                  disabled={creating}
+                  onClick={() => run(() => createProject(false))}
+                >
+                  <Copy />
+                  另存当前工程
+                </button>
+                <p>将当前工程的房间、方案、素材和布局保存到此目录。</p>
+                <button class="menu" disabled={creating} onClick={close}>
+                  {creating ? '正在写入…' : '取消'}
+                </button>
+              </>
+            )}
             {modal === 'files' && (
               <>
                 {p.floors && (
@@ -1448,7 +1549,7 @@ function App({
                       {root ? '切换工程目录' : '选择工程目录'}
                     </button>
                     <p>
-                      已有工程自动打开，空目录保存当前工程。绑定后自动刷新素材和提案。
+                      已有工程自动打开。选空目录可新建空白工程或另存当前工程。绑定后自动刷新素材和提案。
                     </p>
                     {reconnect && (
                       <button
@@ -1737,7 +1838,7 @@ function App({
                 {supported && (
                   <button class="menu" onClick={() => run(() => directory())}>
                     <FolderOpen />
-                    选择工程目录（空目录保存）
+                    选择工程目录
                   </button>
                 )}
                 <p>
@@ -1769,6 +1870,18 @@ function App({
                   导出 CSV
                 </button>
               </>
+            )}
+            {modal === 'reviewPhotos' && pendingPhotos.length > 0 && (
+              <PhotoReview
+                files={pendingPhotos}
+                panoramic={isPano}
+                separate={separate}
+                cancel={() => {
+                  setPendingPhotos([])
+                  open(separate ? 'batch' : 'source')
+                }}
+                finish={(photos) => run(async () => finishPhotos(photos))}
+              />
             )}
             {modal === 'panorama' && s.sources[mark] && (
               <PanoramaEditor
@@ -1827,9 +1940,9 @@ function App({
                     </div>
                     <p>
                       {separate
-                        ? '每张图片新建一个房间，按文件名命名。原房间不变。'
+                        ? '先预览，确认后每张图建一间，按文件名命名。原房间不变。'
                         : '多张图片将用于同一个房间。'}
-                      {isPano ? '全景可在缩略图下标注墙角。' : ''}
+                      {isPano ? '全景可逐张标注墙角，切换时自动暂存。' : ''}
                     </p>
                     {readonly && (
                       <p>当前房间只读。要给它添加素材，请先复制为独立房间。</p>

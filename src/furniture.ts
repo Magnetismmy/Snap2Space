@@ -9,6 +9,7 @@ import { textured } from './finishes'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { presets } from './catalog'
 import { fixture } from './sharedFixtures'
+import { sanitary } from './sanitary'
 import type { Item } from './core'
 const geometries = new Map<string, T.BufferGeometry>(),
   materials = new Map<string, T.Material>()
@@ -144,7 +145,7 @@ export function fitModel(obj: T.Object3D, size: number[]) {
   return g
 }
 const customMats = new Map<string, T.Material>()
-function partFinish(p: Part, tint?: string) {
+function partFinish(p: Pick<Part, 'material' | 'color'>, tint?: string) {
   const c = tint || p.color || palette[p.material]
   switch (p.material) {
     case 'oak':
@@ -339,6 +340,21 @@ export function furniture(
     g.add(clone)
   } else
     switch (p) {
+      case 'toilet':
+      case 'squatPan':
+        sanitary(
+          g,
+          p === 'toilet',
+          partFinish({ material: 'ceramic', color: c }),
+          B,
+        )
+        break
+      case 'ceilingDisc':
+        C(0.19, 0.026, dark, 0, 0.078, 0)
+        C(0.21, 0.035, c, 0, 0.051, 0)
+        C(0.207, 0.005, brass, 0, 0.032, 0)
+        C(0.198, 0.027, glow, 0, 0.016, 0, 0.19)
+        break
       case 'barberChair': {
         C(0.32, 0.055, dark, 0, 0.035, 0, 0.35)
         C(0.29, 0.025, brass, 0, 0.068, 0)

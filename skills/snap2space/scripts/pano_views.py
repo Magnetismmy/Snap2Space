@@ -3,6 +3,25 @@ import argparse, json, math, re
 from pathlib import Path
 from PIL import Image, ImageOps, ImageDraw
 
+def review_windows(points, w, h):
+    """Local visual search hints only. Never move or merge user marks."""
+    radius = max(1, round(min(w, h) * .01))
+    checks = []
+    for i, point in enumerate(points):
+        x = point["x"]
+        near = [j + 1 for j, other in enumerate(points)
+                if j != i and abs(x - other["x"]) <= 2 * radius]
+        ranges = {}
+        outside = []
+        for key, v in point.items():
+            limit = w if key == "x" else h
+            if not 0 <= v <= limit:
+                outside.append(key)
+                continue
+            ranges[key] = [max(0, v - radius), min(limit, v + radius)]
+        checks.append(dict(index=i+1, searchPx=ranges, outside=outside, nearby=near))
+    return dict(radiusPx=radius, checks=checks)
+
 def pack(path, out, overlap=.32, edge=1600, annotation=None):
     with Image.open(path) as raw:
         w0,h0=raw.size
@@ -17,6 +36,7 @@ def pack(path, out, overlap=.32, edge=1600, annotation=None):
     meta["panorama"]=annotation
     meta["cornersPx"]=[{k:round(v*(w if k=="x" else h),2) for k,v in pt.items()}
                        for pt in annotation["corners"]]
+    meta["cornerReview"] = review_windows(meta["cornersPx"], w, h)
     folder=out/path.stem
     folder.mkdir(parents=True,exist_ok=True)
     width=min(w,h)
@@ -43,6 +63,12 @@ def pack(path, out, overlap=.32, edge=1600, annotation=None):
         pad_x,pad_y=math.ceil(im.width*.08)+16,math.ceil(im.height*.08)+18
         marked=Image.new("RGB",(im.width+2*pad_x,im.height+2*pad_y),"#202524")
         marked.paste(im,(pad_x,pad_y))
+        bands=ImageDraw.Draw(marked,"RGBA")
+        for check in meta["cornerReview"]["checks"]:
+            if "x" in check["searchPx"]:
+                left,right=check["searchPx"]["x"]
+                bands.rectangle((pad_x+left*im.width/w,pad_y,pad_x+right*im.width/w,pad_y+im.height),
+                                fill=(255,165,45,52))
         pen=ImageDraw.Draw(marked)
         for j,q in enumerate(annotation["corners"]):
             x=pad_x+q["x"]*im.width

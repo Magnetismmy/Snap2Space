@@ -2,6 +2,7 @@ node_modules/
 dist/
 .test-results/
 /建模测试/
+/交付测试*/
 /tests/*
 # Synthetic coverage required by the package scripts. Keep local datasets private.
 !/tests/light.mjs
@@ -60,3 +61,14 @@ models/*.glb
 !/public/thumbs/bambooBlind.webp
 !/public/thumbs/spotTrack.webp
 !/public/thumbs/extractor.webp
+!/public/thumbs/toilet.webp
+!/public/thumbs/squatPan.webp
+!/public/thumbs/dressingTable.webp
+!/public/thumbs/displayCase.webp
+!/public/thumbs/towelRail.webp
+!/public/thumbs/oakStool.webp
+!/public/thumbs/slatBench.webp
+!/public/thumbs/ceilingDisc.webp
+
+/Snap2Space.exe
+/tools/tray/tray.ico

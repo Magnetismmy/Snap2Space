@@ -42,6 +42,14 @@ export const presets: Record<string, [string, string, Size, string]> = {
   frostScreen: ['三联磨砂隔断', '商用', [2.4, 2.55, 0.069], '#afbfbd'],
   bambooBlind: ['竹编卷帘', '装饰', [1.6, 0.498, 0.08], '#875b37'],
   spotTrack: ['三头轨道射灯', '装饰', [0.083, 0.2, 2.4], '#242a2d'],
+  toilet: ['连体马桶', '家居', [0.38, 0.866, 0.7], '#eeefeb'],
+  squatPan: ['防滑蹲便器', '家居', [0.44, 0.126, 0.62], '#eeefeb'],
+  dressingTable: ['胡桃木梳妆台', '家居', [1.1, 1.561, 0.48], '#86593d'],
+  displayCase: ['窄边陈列柜', '家居', [0.76, 1.74, 0.3765], '#764e36'],
+  towelRail: ['单杆毛巾架', '家居', [0.69, 0.054, 0.089], '#afb7b8'],
+  oakStool: ['橡木方凳', '家居', [0.39, 0.45, 0.39], '#c6a17c'],
+  slatBench: ['木格条凳', '家居', [1.32, 0.45, 0.376], '#b58863'],
+  ceilingDisc: ['薄圆吸顶灯', '装饰', [0.42, 0.091, 0.42], '#625246'],
   extractor: ['百叶排风扇', '家居', [0.4, 0.4, 0.0765], '#d8d4c9'],
 }
 export function library(s: Scene) {
@@ -83,6 +91,7 @@ const mountingHeights: Record<string, number> = {
   basinUnit: 0.36,
   bambooBlind: 1.88,
   extractor: 2.05,
+  towelRail: 1.15,
 }
 export function item(
   prefab: string,

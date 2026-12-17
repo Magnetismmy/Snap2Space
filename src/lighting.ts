@@ -167,7 +167,7 @@ export class RoomLights {
       l.decay = 1.85
     })
     const lamps = s.items.filter((i) =>
-      ['light', 'lamp', 'rings', 'pendant'].includes(i.prefab),
+      ['light', 'lamp', 'rings', 'pendant', 'ceilingDisc'].includes(i.prefab),
     )
     this.pendants.forEach((l, k) => {
       const i = lamps[k]

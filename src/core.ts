@@ -254,8 +254,18 @@ export function place(s: Scene, i: Item) {
     e = edges(s),
     { cx, cz, w, d } = stats(s)
   const original = { ...i },
-    ceiling = ['light', 'pendant', 'rings', 'spotTrack'].includes(i.prefab)
+    ceiling = [
+      'light',
+      'pendant',
+      'rings',
+      'spotTrack',
+      'ceilingDisc',
+    ].includes(i.prefab)
   const mounted = [
+    'toilet',
+    'towelRail',
+    'dressingTable',
+    'displayCase',
     'sinkUnit',
     'basinUnit',
     'bambooBlind',

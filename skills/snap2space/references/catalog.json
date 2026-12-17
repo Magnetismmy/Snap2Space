@@ -39,5 +39,13 @@
   "frostScreen": {"name":"三联磨砂隔断","sizeWHD":[2.4,2.55,0.069],"front":null},
   "bambooBlind": {"name":"竹编卷帘","sizeWHD":[1.6,0.498,0.08],"front":"+Z","frontDescription":"帘面朝室内","backToWall":true,"frontClearanceM":0.03},
   "spotTrack": {"name":"三头轨道射灯","sizeWHD":[0.083,0.2,2.4],"front":null},
+  "toilet": {"name":"连体马桶","sizeWHD":[0.38,0.866,0.7],"front":"+Z","frontDescription":"水箱靠墙，坐下后面向一侧","backToWall":true,"frontClearanceM":0.6},
+  "squatPan": {"name":"防滑蹲便器","sizeWHD":[0.44,0.126,0.62],"front":"+Z","frontDescription":"踏板入口，挡水沿在 -Z","backToWall":false,"frontClearanceM":0.5},
+  "dressingTable": {"name":"胡桃木梳妆台","sizeWHD":[1.1,1.561,0.48],"front":"+Z","frontDescription":"镜面和抽屉朝向座位","backToWall":true,"frontClearanceM":0.65},
+  "displayCase": {"name":"窄边陈列柜","sizeWHD":[0.76,1.74,0.3765],"front":"+Z","frontDescription":"开放层板与柜门一侧","backToWall":true,"frontClearanceM":0.55},
+  "towelRail": {"name":"单杆毛巾架","sizeWHD":[0.69,0.054,0.089],"front":"+Z","frontDescription":"横杆朝外","backToWall":true,"frontClearanceM":0.08},
+  "oakStool": {"name":"橡木方凳","sizeWHD":[0.39,0.45,0.39],"front":null},
+  "slatBench": {"name":"木格条凳","sizeWHD":[1.32,0.45,0.376],"front":null},
+  "ceilingDisc": {"name":"薄圆吸顶灯","sizeWHD":[0.42,0.091,0.42],"front":null},
   "extractor": {"name":"百叶排风扇","sizeWHD":[0.4,0.4,0.0765],"front":"+Z","frontDescription":"百叶朝室内","backToWall":true,"frontClearanceM":0.04}
 }

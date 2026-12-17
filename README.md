@@ -82,18 +82,20 @@ Snap2Space 是一款轻量级 Web 室内建模与软装预演工具。为小店�
 网页不调用模型服务。你可以将照片、标注户型图、草图和风格参考图分房间导入，再让具备视觉和文件读写能力的外部 Agent 估算轮廓、开口、材质与家具位置。
 
 1. 点击 **导入素材**，为图片选择类型，填写需求。在 **修改意见** 中保存后续建议。
-2. 点击左上角房间名 → **选择工程目录**。含 project.json 的目录自动打开，空目录保存当前项目并绑定。绑定后约每 3 秒及切回窗口时检查工程、已引用图片与当前方案提案。把新照片放进工程的 inbox，在「导入素材 → 目录图片」中确认导入。编辑和磁盘同时变化时会暂停同步，先导出 ZIP 保留草稿。重开浏览器若权限过期，点项目菜单中的「重新连接」。也可导出完整 ZIP 并解压。
+2. 点击左上角房间名 → **选择工程目录**。含 project.json 的目录自动打开，选空目录后可选择「新建空白工程」或「另存当前工程」，取消不会写入。绑定后约每 3 秒及切回窗口时检查工程、已引用图片与当前方案提案。把新照片放进工程的 inbox，在「导入素材 → 目录图片」中确认导入。编辑和磁盘同时变化时会暂停同步，先导出 ZIP 保留草稿。重开浏览器若权限过期，点项目菜单中的「重新连接」。也可导出完整 ZIP 并解压。
 3. 在项目菜单的 Agent 提案中复制带房间 ID 的指令。使用本机 Vite 启动时，源码目录的 `node tools/current-project.mjs` 检查最近登记的同步目标。默认尝试用户主目录下 Snap2Space-Private 内的同名子目录、源码目录及建模测试下的同名子目录。其他位置请在「Agent 定位」粘贴一次绝对路径。本机登记使用已忽略的 snap2space-current.local，仅包含路径提示、当前方案标识和时间。静态站可复制指令并手动指定目录。
 
 > 请读 skills/snap2space/SKILL.md，先检查当前方案是否锁定。若可编辑，请查看全部素材和待处理意见，保留锁定对象，核对门前净空和家具尺寸，生成候选提案。标明估算尺寸、缩放过的家具和需要复尺的位置。
 
-主文件保留工程定位、锁定规则和提案流程。按任务打开对应指南，例如只改灯光时只需另读[光照参数](skills/snap2space/references/lighting.md)。目录工程和 ZIP 均附带这些指南。
+建模、门窗、家具和提案校验是主文件中的必读内容。普通单房任务只需一份操作说明。全景切分、多房间拼接和自定义配方各有一份专项指南，目录工程和 ZIP 均附带。
 
 4. 在 **修改意见 → 读取 Agent 提案** 中查看候选场景。绑定目录后会自动列出匹配当前版本的提案，解压 ZIP 的用户选择「手动导入提案 JSON」。确认后应用或放弃。锁定、解锁或继续编辑会改变修订号，旧提案需基于最新方案重新生成。
 
 **分层推演**　「拼接」中按楼层检查门洞。漫游进入标记的楼梯平台后，可用「上楼」或「下楼」到达相邻平台。层间切换使用起点跳转。运行 `node skills/snap2space/scripts/validate.mjs --layout` 检查工程中的连接与独立区域。
 
-**批量和标注**　项目菜单可将当前方案复制为独立房间。上传前选「加入当前房间」或「一图一间」，再选普通或全景。「一图一间」按文件名创建空房并绑定各自图片，等待 Agent 提案。全景图下点击「标注墙角」，点图添加竖线，拖动线和两端圆点，允许画外延伸 8%。不确定的端点留空。标注会保存进 SceneJSON，工程和 ZIP 自带 [切分工具](skills/snap2space/scripts/pano_views.py) 和 [Agent 操作说明](skills/snap2space/SKILL.md)。
+**批量和标注**　项目菜单可将当前方案复制为独立房间。上传前选「加入当前房间」或「一图一间」，再选普通或全景。「一图一间」和多张全景先进入「导入前检查」。用上一张、下一张或文件名列表切换，移除选错的图片。全景可直接标墙角，也可跳过。切换时暂存标注，取消或关闭会丢弃本批草稿。确认后才按文件名创建房间或加入当前房间。
+
+点图添加竖线，拖到两墙交界附近。上下圆点分别标出墙顶和墙脚，允许画外延伸 8%。不确定的端点留空。导入后仍可点「标注墙角」修改。[切分工具](skills/snap2space/scripts/pano_views.py) 会保留原坐标并标出复核范围，具体方法见[全景指南](skills/snap2space/references/panorama.md)。
 
 **选家具或造新款**　先查 [41 件内置家具与默认尺寸](skills/snap2space/references/catalog.json)。需要新款时，让 Agent 读工程中的 [Skill](skills/snap2space/SKILL.md) 并复制 [JSON 样例](skills/snap2space/references/bench.json)。从工程根目录运行 `node skills/snap2space/scripts/furniture.mjs furniture.json --propose` 可检查配方、计算尺寸并生成候选方案。脚本按配方原尺寸寻找地面空位。要使用网页智能缩放，可从模型库右上角直接导入家具 JSON。旧工程请先用新版网页重新导出 ZIP，以取得更新后的脚本。
 
@@ -104,6 +106,16 @@ Snap2Space 是一款轻量级 Web 室内建模与软装预演工具。为小店�
 
 使用 Node.js 22.18+ 或 24 LTS 和 npm。推荐桌面 Chrome / Edge，需 WebGL 2。<br>
 Use Node.js 22.18+ or 24 LTS with npm. Desktop Chrome or Edge with WebGL 2 is recommended.
+
+### Windows 托盘启动
+
+从源码构建时，在根目录运行 `npm ci`，再用 PowerShell 7 执行 `pwsh -NoProfile -File .\tools\tray\build.ps1`，生成根目录的 `Snap2Space.exe`。程序需要同目录的源码、依赖和本机 Node.js。重新编译前先退出托盘。
+
+双击 EXE 自动启动本机服务并打开网页。右下角橙色图标表示网页可访问，双击打开网页，右键可复制网址、启动或停止服务。关闭网页后服务仍运行。选择「停止服务并退出」会关闭托盘启动的服务。
+
+如果已有服务，托盘会显示「运行中（外部启动）」。此时「退出托盘」会保留服务。要停止旧版启动器的服务，请点「停止服务」并核对进程号，或在原窗口按 Ctrl+C。
+
+移动或删除房间工程前，等网页显示「已同步目录」，再关闭绑定此目录的网页。停止服务不会关闭已加载的网页。移动源码目录前还需停止服务并退出托盘。
 
 ```bash
 git clone https://github.com/Magnetismmy/Snap2Space.git
@@ -177,7 +189,7 @@ Open **光照** in orbit or walk mode to choose daylight, warm living room, neut
 
 ### Bring your own visual agent
 
-Add photos, sketches, plans and style references under **导入素材**. Leave feedback under **修改意见**. Choose a project folder to open an existing project or save into an empty directory. Alternatively, export and unpack the ZIP. Open that folder with a vision-capable agent that can read and write files.
+Add photos, sketches, plans and style references under **导入素材**. Leave feedback under **修改意见**. Choose a project folder to open an existing project or select an empty directory to start a blank project or save a copy. Alternatively, export and unpack the ZIP. Open that folder with a vision-capable agent that can read and write files.
 
 > Read skills/snap2space/SKILL.md. Check the scene lock first. If editable, review all room references and pending feedback. Preserve locked objects, check door clearance and write a proposal. List estimated dimensions, scaled items and measurements to verify on site.
 

@@ -12,12 +12,7 @@ import cli from '../skills/snap2space/scripts/furniture.mjs?raw'
 import panoTool from '../skills/snap2space/scripts/pano_views.py?raw'
 import assemblyGuide from '../skills/snap2space/references/assembly.md?raw'
 import recipesGuide from '../skills/snap2space/references/recipes.md?raw'
-import placementGuide from '../skills/snap2space/references/placement.md?raw'
-import doorsGuide from '../skills/snap2space/references/doors.md?raw'
-import lightingGuide from '../skills/snap2space/references/lighting.md?raw'
-import photosGuide from '../skills/snap2space/references/photos.md?raw'
 import panoramaGuide from '../skills/snap2space/references/panorama.md?raw'
-import sceneGuide from '../skills/snap2space/references/scene.md?raw'
 import skill from '../skills/snap2space/SKILL.md?raw'
 import schema from '../docs/scene.schema.json?raw'
 export type Project = {
@@ -85,12 +80,7 @@ export function contents(p: Project) {
   files['skills/snap2space/SKILL.md'] = skill
   files['skills/snap2space/references/assembly.md'] = assemblyGuide
   files['skills/snap2space/references/recipes.md'] = recipesGuide
-  files['skills/snap2space/references/placement.md'] = placementGuide
-  files['skills/snap2space/references/doors.md'] = doorsGuide
-  files['skills/snap2space/references/lighting.md'] = lightingGuide
-  files['skills/snap2space/references/photos.md'] = photosGuide
   files['skills/snap2space/references/panorama.md'] = panoramaGuide
-  files['skills/snap2space/references/scene.md'] = sceneGuide
   files['skills/snap2space/scripts/pano_views.py'] = panoTool
   files['skills/snap2space/references/catalog.json'] = catalog
   files['skills/snap2space/references/bench.json'] = example

@@ -288,6 +288,8 @@ export class Engine {
           prefab: key,
           sizeWHD: catalog[key][2],
           baseM: [
+            'ceilingDisc',
+            'towelRail',
             'spotTrack',
             'extractor',
             'bambooBlind',
@@ -308,8 +310,20 @@ export class Engine {
       camera.lookAt(0, h / 2, 0)
       camera.zoom = 1.69 / Math.max(h + 0.31 * d, (w + 0.48 * d) * 0.78)
       if (key === 'spotTrack') camera.zoom = 1.08
+      if (key === 'squatPan' || key === 'ceilingDisc' || key === 'toilet') {
+        camera.position.set(
+          3,
+          h / 2 + (key === 'ceilingDisc' ? -3 : key === 'toilet' ? 3.6 : 8),
+          5,
+        )
+        camera.lookAt(0, h / 2, 0)
+        camera.zoom = key === 'squatPan' ? 2.46 : key === 'toilet' ? 1.72 : 4.2
+      }
       camera.updateProjectionMatrix()
+      const exposure = r.toneMappingExposure
+      if (key === 'toilet' || key === 'squatPan') r.toneMappingExposure *= 0.57
       r.render(s, camera)
+      r.toneMappingExposure = exposure
       urls[key] = r.domElement.toDataURL('image/webp', 0.92)
       s.remove(g)
     }

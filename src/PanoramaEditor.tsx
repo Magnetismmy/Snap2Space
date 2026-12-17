@@ -1,4 +1,5 @@
 import { useRef, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
 import type { Panorama } from './core'
 import { Minus, Plus, Trash2, Undo2 } from 'lucide-preact'
 
@@ -10,11 +11,13 @@ export function PanoramaEditor({
   initial,
   apply,
   cancel,
+  batchActions,
 }: {
   url: string
   initial?: Panorama
   apply: (v: Panorama) => void
   cancel: () => void
+  batchActions?: (value: Panorama, valid: boolean) => ComponentChildren
 }) {
   const [lines, setLines] = useState<Corner[]>(initial?.corners || []),
     [selected, pick] = useState(-1),
@@ -44,10 +47,15 @@ export function PanoramaEditor({
       : (e.clientY - r.top) / r.height
   }
   const active = lines[selected]
+  const value: Panorama = {
+    rectangular: rect,
+    corners: [...lines].sort((a, b) => a.x - b.x),
+    ...(height ? { cameraHeightM: +height } : {}),
+  }
   return (
     <>
       <p>
-        点照片添加竖线，拖线对齐两墙交界。拖动上下圆点标出墙顶、墙脚，看不清就留空。可超出画面
+        点图添加墙角线，拖到两墙交界附近即可。上下圆点可标墙顶和墙脚，看不清就留空。允许延伸到画外
         8%。
       </p>
       <div class="panoTools">
@@ -235,22 +243,20 @@ export function PanoramaEditor({
         空心圆表示未知。只标可确认的转角，凹墙或庭院请取消矩形。
         {!valid && '镜头高度应大于 0 且不超过 30 米。'}
       </p>
-      <div class="line actions">
-        <button onClick={cancel}>取消</button>
-        <button
-          class="primary"
-          disabled={!valid || !size}
-          onClick={() =>
-            apply({
-              rectangular: rect,
-              corners: [...lines].sort((a, b) => a.x - b.x),
-              ...(height ? { cameraHeightM: +height } : {}),
-            })
-          }
-        >
-          保存标注
-        </button>
-      </div>
+      {batchActions ? (
+        batchActions(value, valid)
+      ) : (
+        <div class="line actions">
+          <button onClick={cancel}>取消</button>
+          <button
+            class="primary"
+            disabled={!valid || !size}
+            onClick={() => apply(value)}
+          >
+            保存标注
+          </button>
+        </div>
+      )}
     </>
   )
 }

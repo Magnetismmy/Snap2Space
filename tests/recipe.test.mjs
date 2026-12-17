@@ -110,6 +110,11 @@ test('shared fixtures use the published sizes and mount in an empty room', async
     'bambooBlind',
     'spotTrack',
     'extractor',
+    'oakStool',
+    'slatBench',
+    'towelRail',
+    'dressingTable',
+    'displayCase',
   ]) {
     const s = room('common')
     const i = item(id)
@@ -117,12 +122,32 @@ test('shared fixtures use the published sizes and mount in an empty room', async
     assert.equal(place(s, i), true)
     if (id === 'spotTrack')
       assert(Math.abs(i.baseM + i.sizeWHD[1] - s.room.heightM) < 1e-9)
-    if (['extractor', 'basinUnit', 'bambooBlind'].includes(id)) {
+    if (['extractor', 'basinUnit', 'bambooBlind', 'towelRail'].includes(id)) {
       assert(i.baseM > 0)
       assert(Math.abs(i.positionXZ[1] - i.sizeWHD[2] / 2) < 0.01)
     }
     s.items.push(i)
     validate(s)
     assert(fs.existsSync('public/thumbs/' + id + '.webp'))
+  }
+})
+test('bathroom ceramics and flush light use the correct mounting planes', async () => {
+  const { item } = await import('../src/catalog.ts')
+  const { place } = await import('../src/core.ts')
+  const s = room('bathroom')
+  for (const key of ['toilet', 'squatPan', 'ceilingDisc']) {
+    const i = item(key)
+    assert(place(s, i))
+    assert.deepEqual(i.sizeWHD, presets[key][2])
+    if (key === 'ceilingDisc') {
+      assert(Math.abs(i.baseM + i.sizeWHD[1] - s.room.heightM) < 1e-6)
+    } else {
+      assert.equal(i.baseM, 0)
+      if (key === 'toilet')
+        assert(Math.abs(i.positionXZ[1] - i.sizeWHD[2] / 2) < 0.01)
+    }
+    assert(fs.existsSync('public/thumbs/' + key + '.webp'))
+    s.items.push(i)
+    validate(s)
   }
 })

@@ -6,7 +6,7 @@ import {
   save,
   type Project,
 } from './project'
-import { uid, validate, type Scene } from './core'
+import { uid, validate, type Scene, type Panorama } from './core'
 import { room } from './catalog'
 
 export function duplicateRoom(s: Scene) {
@@ -19,24 +19,32 @@ export function duplicateRoom(s: Scene) {
   for (const n of t.notes) if (n.targetId === s.roomId) n.targetId = t.roomId
   return validate(t)
 }
+export const supportedPhoto = (f: File) =>
+  /^image\/(png|jpeg|webp|avif|bmp|gif)$/i.test(f.type)
+
 export function importPhotos(
   p: Project,
   files: File[],
   separate: boolean,
   panorama: boolean,
+  annotations: (Panorama | undefined)[] = [],
 ) {
   const next = { ...p, scenes: p.scenes.slice(), files: { ...p.files } }
   const current = structuredClone(p.scenes[p.current])
   const used = new Set(p.scenes.map((s) => s.name))
-  for (const f of files) {
-    if (!/^image\/(png|jpeg|webp|avif|bmp|gif)$/i.test(f.type)) continue
+  for (const [i, f] of files.entries()) {
+    if (!supportedPhoto(f)) continue
     const file = 'assets/' + uid() + '.' + f.type.split('/')[1]
     next.files[file] = f
     const label = f.name.replace(/\.[^.]+$/, '').trim() || '新空间'
     let name = label
     for (let i = 2; used.has(name); i++) name = label + ' ' + i
     const t = separate ? room(name) : current
-    t.sources.push({ file, kind: panorama ? 'panorama' : 'photo' })
+    t.sources.push({
+      file,
+      kind: panorama ? 'panorama' : 'photo',
+      ...(panorama && annotations[i] ? { panorama: annotations[i] } : {}),
+    })
     if (separate) {
       next.scenes.push(validate(t))
       used.add(name)
@@ -61,7 +69,7 @@ export async function directoryMode(root: FileSystemDirectoryHandle) {
   }
   if (populated)
     throw Error(
-      '此目录有其他文件。请选择含 project.json 的工程目录，或选空目录保存当前工程。',
+      '此目录有其他文件。请选择含 project.json 的工程目录，或选空目录新建或另存工程。',
     )
   return 'create'
 }

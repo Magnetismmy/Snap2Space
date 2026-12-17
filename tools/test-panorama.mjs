@@ -64,13 +64,15 @@ const read = () =>
   })
 fs.mkdirSync('.test-results', { recursive: true })
 try {
-  await p.goto(server.resolvedUrls.local[0])
+  await p.goto(server.resolvedUrls.local[0], { timeout: 45000 })
   await p.locator('.project').click()
   await click('批量建房 · 一图一间')
   await click('全景照片')
+  const originalRooms = (await read()).length
   await upload([pic, { ...pic, name: '西厅.png' }])
-  await p.locator('.sources img').waitFor()
-  await click('标注墙角 · 0')
+  await click('取消导入')
+  assert.equal((await read()).length, originalRooms)
+  await upload([pic, { ...pic, name: '西厅.png' }])
   const frame = p.locator('.panoFrame')
   await p.locator('.panoFrame img').evaluate((im) => im.decode())
   await p.waitForFunction(
@@ -100,7 +102,14 @@ try {
   await move(2, 'top', 0.41, -0.04)
   await move(2, 'bottom', 0.41, 0.85)
   await p.screenshot({ path: '.test-results/pano-dialog.jpg' })
-  await click('保存标注')
+  await click('下一张')
+  await p.locator('.panoFrame img').evaluate((im) => im.decode())
+  assert.equal(await p.locator('.panoMark').count(), 0)
+  await frame.click()
+  await click('上一张')
+  assert.equal(await p.locator('.panoMark').count(), 6)
+  assert.equal((await read()).length, originalRooms)
+  await click('确认创建 2 间')
   await btn('标注墙角 · 6').waitFor()
   await p.keyboard.press('Escape')
   await p.locator('.project').click()
@@ -108,9 +117,11 @@ try {
   await p.locator('.project').filter({ hasText: '副本' }).waitFor()
   await p.locator('.project').click()
   await click('选择工程目录')
+  await click('另存当前工程')
   await p.locator('.saved').filter({ hasText: '已同步目录' }).waitFor()
   const all = await read()
   const [a, b, c] = all.slice(-3)
+  assert.equal(b.sources[0].panorama.corners.length, 1)
   assert.equal(a.sources.length, 1)
   assert.equal(b.sources.length, 1)
   assert.notEqual(a.roomId, c.roomId)
@@ -238,6 +249,56 @@ try {
     }
   })
   assert.equal(conflict, true)
+  const original = await p.evaluate(async () => {
+    const old = await window.showDirectoryPicker()
+    const folder = await (
+      await navigator.storage.getDirectory()
+    ).getDirectoryHandle('blank', { create: true })
+    window.showDirectoryPicker = async () => folder
+    return (await (await old.getFileHandle('project.json')).getFile()).text()
+  })
+  await p.locator('.project').click()
+  await click('切换工程目录')
+  await click('取消')
+  assert.equal(
+    await p.evaluate(async () => {
+      const folder = await window.showDirectoryPicker()
+      return (await folder.keys().next()).done
+    }),
+    true,
+  )
+  await p.locator('.project').click()
+  await click('切换工程目录')
+  await click('新建空白工程')
+  await p.locator('.project').filter({ hasText: '新空间' }).waitFor()
+  await p.locator('.saved').filter({ hasText: '已同步目录' }).waitFor()
+  const blank = await p.evaluate(async () => {
+    const { readProject } = await import('/src/project.ts')
+    const old = await (
+      await navigator.storage.getDirectory()
+    ).getDirectoryHandle('mockProject')
+    const data = await readProject(await window.showDirectoryPicker())
+    return {
+      original: await (
+        await old.getFileHandle('project.json')
+      )
+        .getFile()
+        .then((f) => f.text()),
+      count: data.scenes.length,
+      files: Object.keys(data.files),
+      sources: data.scenes[0].sources,
+      items: data.scenes[0].items,
+      current: data.current,
+    }
+  })
+  assert.deepEqual(blank, {
+    original,
+    count: 1,
+    files: [],
+    sources: [],
+    items: [],
+    current: 0,
+  })
   assert.deepEqual(errors, [])
   console.log(
     'Panorama, batch, copy, directory restore, live updates and ZIP passed',
